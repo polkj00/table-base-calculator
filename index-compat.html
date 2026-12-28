@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="X-UA-Compatible" content="IE=edge" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>حاسبة قاعدة الطاولة (الرجل) — تصدير DXF</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:#0f172a;color:#f8fafc;line-height:1.6}
+  header{padding:16px 18px;border-bottom:1px solid #334155;background:#0b1220}
+  header h1{margin:0;font-size:1.1rem}
+  header p{margin:4px 0 0;color:#94a3b8;font-size:.85rem}
+  .container{max-width:1180px;margin:16px auto;padding:0 14px;display:grid;grid-template-columns:360px 1fr;gap:16px}
+  @media (max-width:900px){.container{grid-template-columns:1fr}}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:14px}
+  .card h2{margin:0 0 10px;font-size:1rem;color:#38bdf8}
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .field{margin-bottom:10px}
+  label{display:block;font-size:.82rem;color:#94a3b8;margin-bottom:4px}
+  input,select{width:100%;padding:9px 10px;border-radius:8px;border:1px solid #334155;background:#0b1220;color:#f8fafc;font-size:1rem;font-family:inherit}
+  input:focus,select:focus{outline:2px solid #38bdf8;outline-offset:1px}
+  .hidden{display:none}
+  .actions{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}
+  button{padding:12px;border-radius:9px;border:0;font-size:1rem;font-family:inherit;cursor:pointer;background:#38bdf8;color:#04202e;font-weight:700}
+  button.secondary{background:#22c55e;color:#04240f}
+  button:active{transform:translateY(1px)}
+  .note{font-size:.82rem;color:#94a3b8;margin-top:10px;border-top:1px dashed #334155;padding-top:10px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+  .stat{background:#0b1220;border:1px solid #334155;border-radius:9px;padding:8px 10px}
+  .stat .k{font-size:.72rem;color:#94a3b8}
+  .stat .v{font-size:1rem;font-weight:700}
+  canvas{width:100%;height:auto;background:#0b1220;border:1px solid #334155;border-radius:9px;display:block;margin-bottom:10px}
+  table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:6px}
+  th,td{padding:5px 6px;border-bottom:1px solid #334155;text-align:right}
+  th{color:#94a3b8;font-weight:600}
+  .warn{background:#3b2a06;border:1px solid #7c5a08;color:#fde68a;border-radius:9px;padding:9px 11px;font-size:.84rem;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة + DXF</h1>
+  <p>سماكة اللوح 16.6 مم افتراضي • الحشوات على شكل مقطع الرجل (كبسولة أو بيضاوي) • تصدير DXF للـArtCAM • نسخة 2</p>
+</header>
+
+<div class="container">
+  <section class="card">
+    <h2>القياسات (مم)</h2>
+
+    <div class="grid-2">
+      <div class="field"><label>ارتفاع الرجل من الأرض</label><input id="height" type="number" step="0.1" value="720" /></div>
+      <div class="field"><label>سماكة اللوح</label><input id="boardThick" type="number" step="0.1" value="16.6" /></div>
+    </div>
+
+    <div class="field">
+      <label>شو بدك تحدد؟</label>
+      <select id="inputMode">
+        <option value="outer">مقاس الرجل من برّا</option>
+        <option value="inner">مقاس الحشوات من جوّا</option>
+      </select>
+    </div>
+
+    <div class="grid-2">
+      <div class="field"><label id="lblBotW">عرض القاعدة السفلية (خارجي)</label><input id="botW" type="number" step="0.1" value="740" /></div>
+      <div class="field"><label id="lblBotD">عمق القاعدة السفلية (خارجي)</label><input id="botD" type="number" step="0.1" value="440" /></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="field"><label id="lblTopW">عرض القاعدة العلوية (خارجي)</label><input id="topW" type="number" step="0.1" value="560" /></div>
+      <div class="field"><label id="lblTopD">عمق القاعدة العلوية (خارجي)</label><input id="topD" type="number" step="0.1" value="340" /></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="field"><label>عدد الحشوات</label><input id="ribCount" type="number" min="2" max="40" step="1" value="6" /></div>
+      <div class="field"><label>خلوص بين الحشوة والكسوة</label><input id="clearance" type="number" step="0.1" value="1" /></div>
+    </div>
+
+    <div class="field">
+      <label>شكل مقطع الرجل</label>
+      <select id="shape">
+        <option value="capsule">كبسولة (نص دائرتين وضلعان مستقيمان)</option>
+        <option value="ellipse">بيضاوي (إهليلج)</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label>نوع الكسوة الخارجية</label>
+      <select id="claddingType">
+        <option value="slats">مساطر متصلة (كل مسطرة قطعة منفصلة)</option>
+        <option value="kerf">شريط واحد بشقوق داخلية (تفريغة)</option>
+      </select>
+    </div>
+
+    <div id="slatsOptions">
+      <div class="grid-2">
+        <div class="field"><label>عرض المسطرة (مم)</label><input id="slatWidth" type="number" step="0.5" value="25" /></div>
+        <div class="field"><label>سماكة المسطرة (مم)</label><input id="slatThick" type="number" step="0.5" value="6" /></div>
+      </div>
+    </div>
+
+    <div id="kerfOptions" class="hidden">
+      <div class="grid-2">
+        <div class="field"><label>المسافة بين الشقوق (مم)</label><input id="kerfPitch" type="number" step="0.5" value="12" /></div>
+        <div class="field"><label>عمق الشق (مم)</label><input id="kerfDepth" type="number" step="0.5" value="12.5" /></div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="calcBtn" type="button">تحديث الحساب</button>
+      <button id="dxfBtn" type="button" class="secondary">تنزيل ملف DXF</button>
+    </div>
+
+    <div class="note">
+      الملف بيطلع تخطيط قص: كل حشوة على طبقة لحالها، وطبقة SLATS للمساطر أو KERF لخط التفريغة الواحد المتصل.
+      المساطر كلها بنفس العرض وبتقفل الدورة بدون فراغ وبدون فتيل.
+      لو الرجل مدوّرة: حط العرض = العمق وبيطلع دايرة.
+      خط التفريغة بيمتد شويّ برّا حدود الشريط (زي رجل القونص المعتمدة) عشان الريشة تنزل مرة وحدة.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>النتائج والمعاينة</h2>
+    <div class="stats" id="stats"></div>
+    <canvas id="preview" width="1000" height="420"></canvas>
+    <canvas id="flat" width="1000" height="260"></canvas>
+    <div id="ribTable"></div>
+    <div id="summaryText" class="note"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var el = function (id) { return document.getElementById(id); };
+  var INPUTS = ["height","boardThick","inputMode","botW","botD","topW","topD","ribCount","clearance",
+                "shape","claddingType","slatWidth","slatThick","kerfPitch","kerfDepth"];
+
+  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  function setHidden(id, hide) {
+    var n = el(id);
+    if (!n) return;
+    var c = (" " + n.className + " ").replace(/\s*hidden\s*/g, " ").replace(/^\s+|\s+$/g, "");
+    n.className = hide ? (c ? c + " hidden" : "hidden") : c;
+  }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function num(id, dflt, a, b) {
+    var v = parseFloat(el(id).value);
+    if (!isFinite(v)) v = dflt;
+    return clamp(v, a, b);
+  }
+
+  // ---------- geometry ----------
+  // perimeter of the plan shape, exact for the capsule, Ramanujan for the ellipse
+  function perimeter(w, d, shape) {
+    if (shape === "ellipse") {
+      var a = w / 2, b = d / 2;
+      return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+    }
+    var W = Math.max(w, d), D = Math.min(w, d);
+    return 2 * (W - D) + Math.PI * D;
+  }
+
+  // closed outline points of the plan shape, centred on (0,0)
+  function shapePoints(w, d, shape, seg) {
+    seg = seg || 96;
+    var pts = [], i, t;
+    if (shape === "ellipse") {
+      for (i = 0; i < seg; i++) {
+        t = 2 * Math.PI * i / seg;
+        pts.push([w / 2 * Math.cos(t), d / 2 * Math.sin(t)]);
+      }
+      return pts;
+    }
+    var W = Math.max(w, d), D = Math.min(w, d);
+    var swap = d > w;
+    var r = D / 2, a = (W - D) / 2, n = Math.max(6, Math.round(seg / 4));
+    // bottom straight edge
+    pts.push([-a, -r]);
+    pts.push([a, -r]);
+    // right cap: -90deg -> +90deg
+    for (i = 1; i <= n; i++) {
+      t = -Math.PI / 2 + Math.PI * i / n;
+      pts.push([a + r * Math.cos(t), r * Math.sin(t)]);
+    }
+    // top straight edge
+    pts.push([-a, r]);
+    // left cap: +90deg -> +270deg
+    for (i = 1; i <= n; i++) {
+      t = Math.PI / 2 + Math.PI * i / n;
+      pts.push([-a + r * Math.cos(t), r * Math.sin(t)]);
+    }
+    if (swap) pts = pts.map(function (p) { return [p[1], p[0]]; });
+    return pts;
+  }
+
+  // ---------- the numbers ----------
+  function compute() {
+    var H = num("height", 720, 50, 5000);
+    var T = num("boardThick", 16.6, 2, 60);
+    var mode = el("inputMode").value;
+    var a1 = num("botW", 740, 60, 3000), b1 = num("botD", 440, 60, 3000);
+    var a2 = num("topW", 560, 60, 3000), b2 = num("topD", 340, 60, 3000);
+    var ribs = Math.round(num("ribCount", 6, 2, 40));
+    var clr = num("clearance", 1, 0, 30);
+    var shape = el("shape").value;
+    var type = el("claddingType").value;
+    var slatW = num("slatWidth", 25, 8, 300);
+    var slatT = num("slatThick", 6, 2, 40);
+    var pitch = num("kerfPitch", 12, 4, 100);
+    var depth = Math.min(T - 2, Math.max(1, num("kerfDepth", 12.5, 1, T - 2)));
+
+    // the cladding is what actually surrounds the ribs, so its own thickness counts
+    var tc = type === "slats" ? slatT : T;
+
+    // he either types the outside of the leg or the ribs' own size; the other side is derived
+    var botW, botD, topW, topD, innerBotW, innerBotD, innerTopW, innerTopD;
+    if (mode === "inner") {
+      innerBotW = a1; innerBotD = b1; innerTopW = a2; innerTopD = b2;
+      botW = innerBotW + 2 * (tc + clr);
+      botD = innerBotD + 2 * (tc + clr);
+      topW = innerTopW + 2 * (tc + clr);
+      topD = innerTopD + 2 * (tc + clr);
+    } else {
+      botW = a1; botD = b1; topW = a2; topD = b2;
+      innerBotW = Math.max(40, botW - 2 * (tc + clr));
+      innerBotD = Math.max(40, botD - 2 * (tc + clr));
+      innerTopW = Math.max(40, topW - 2 * (tc + clr));
+      innerTopD = Math.max(40, topD - 2 * (tc + clr));
+    }
+
+    // cladding inner face sits on the rib stack
+    var Lbot = perimeter(Math.max(40, botW - 2 * tc), Math.max(40, botD - 2 * tc), shape);
+    var Ltop = perimeter(Math.max(40, topW - 2 * tc), Math.max(40, topD - 2 * tc), shape);
+    var Lavg = (Lbot + Ltop) / 2;
+    var slant = Math.sqrt(H * H + Math.pow((Lbot - Ltop) / (2 * Math.PI), 2));
+
+    var ribSpacing = H / (ribs - 1);
+    var ribRows = [];
+    for (var i = 0; i < ribs; i++) {
+      var r = i / (ribs - 1);
+      ribRows.push({
+        n: i + 1,
+        fromFloor: r * H,
+        w: lerp(innerBotW, innerTopW, r),
+        d: lerp(innerBotD, innerTopD, r)
+      });
+    }
+
+    // slats: one count for the whole ring, every slat the same width, so the last slat
+    // closes the circle at the first one with no gap and no filler strip (فتيل)
+    var slatCount = Math.max(2, Math.round(Lbot / slatW));
+    var slatBottomW = Lbot / slatCount;
+    var slatTopW = Ltop / slatCount;
+
+    // kerf grooves: keep the pitch exact, split the leftover equally at both ends
+    var kerfCount = Math.max(2, Math.round(Lbot / pitch));
+    var kerfStep = Lbot / kerfCount;
+    var kerfMargin = (Lbot - (kerfCount - 1) * kerfStep) / 2;
+
+    return {
+      H: H, T: T, tc: tc, mode: mode, botW: botW, botD: botD, topW: topW, topD: topD,
+      ribs: ribs, clr: clr, shape: shape, type: type,
+      innerBotW: innerBotW, innerBotD: innerBotD, innerTopW: innerTopW, innerTopD: innerTopD,
+      Lbot: Lbot, Ltop: Ltop, Lavg: Lavg, slant: slant,
+      ribSpacing: ribSpacing, ribRows: ribRows,
+      slatW: slatW, slatT: slatT, slatCount: slatCount, slatBottomW: slatBottomW, slatTopW: slatTopW,
+      pitch: pitch, depth: depth, kerfCount: kerfCount, kerfStep: kerfStep, kerfMargin: kerfMargin
+    };
+  }
+
+  // ---------- preview ----------
+  function drawPreview(d) {
+    var c = el("preview"), ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+
+    // left half: elevation, right half: plan of the rib stack
+    var halfW = c.width * 0.46;
+    var padY = 26;
+    var scale = Math.min((c.height - padY * 2) / d.H, (halfW - 40) / Math.max(d.botW, d.topW));
+
+    var cx = halfW / 2;
+    var yTop = padY, yBot = padY + d.H * scale;
+    var bw = d.botW * scale, tw = d.topW * scale;
+
+    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - tw / 2, yTop);
+    ctx.lineTo(cx + tw / 2, yTop);
+    ctx.lineTo(cx + bw / 2, yBot);
+    ctx.lineTo(cx - bw / 2, yBot);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.fillStyle = "#64748b"; ctx.font = "13px system-ui";
+    ctx.fillText("منظر جانبي", 8, 16);
+
+    // ribs in elevation
+    ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.5;
+    for (var i = 0; i < d.ribRows.length; i++) {
+      var row = d.ribRows[i];
+      var y = yBot - row.fromFloor * scale;
+      var w = row.w * scale;
+      ctx.beginPath(); ctx.moveTo(cx - w / 2, y); ctx.lineTo(cx + w / 2, y); ctx.stroke();
+    }
+
+    // plan: bottom and top rib outlines
+    var planCx = halfW + (c.width - halfW) / 2;
+    var planCy = c.height / 2 + 6;
+    var planScale = Math.min((c.width - halfW - 60) / Math.max(d.innerBotW, d.innerBotD),
+                             (c.height - 70) / Math.max(d.innerBotW, d.innerBotD));
+    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+    drawPoly(ctx, shapePoints(d.innerBotW, d.innerBotD, d.shape, 64), planCx, planCy, planScale);
+    ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.5;
+    drawPoly(ctx, shapePoints(d.innerTopW, d.innerTopD, d.shape, 64), planCx, planCy, planScale);
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("مقطع الحشوة: السفلية (أزرق) والعلوية (أخضر)", halfW + 12, 16);
+  }
+
+  function drawPoly(ctx, pts, cx, cy, s) {
+    ctx.beginPath();
+    for (var i = 0; i < pts.length; i++) {
+      var x = cx + pts[i][0] * s, y = cy - pts[i][1] * s;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  function drawFlat(d) {
+    var c = el("flat"), ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    var padX = 30, padY = 26;
+    var s = Math.min((c.width - padX * 2) / d.Lbot, (c.height - padY * 2) / d.slant);
+    var x0 = (c.width - d.Lbot * s) / 2;
+    var y1 = c.height - padY;             // bottom edge
+    var y0 = y1 - d.slant * s;            // top edge
+    var halfB = d.Lbot / 2 * s, halfT = d.Ltop / 2 * s;
+    var cx = c.width / 2;
+
+    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfB, y1); ctx.lineTo(cx + halfB, y1);
+    ctx.lineTo(cx + halfT, y0); ctx.lineTo(cx - halfT, y0);
+    ctx.closePath(); ctx.stroke();
+
+    if (d.type === "slats") {
+      ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1;
+      for (var i = 1; i < d.slatCount; i++) {
+        var f = i / d.slatCount;
+        ctx.beginPath();
+        ctx.moveTo(cx - halfB + f * d.Lbot * s, y1);
+        ctx.lineTo(cx - halfT + f * d.Ltop * s, y0);
+        ctx.stroke();
+      }
+    } else {
+      ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      var up = true;
+      for (var k = 0; k < d.kerfCount; k++) {
+        var f = (d.kerfMargin + k * d.kerfStep) / d.Lbot;
+        var xb = cx - halfB + f * d.Lbot * s;
+        var xt = cx - halfT + f * d.Ltop * s;
+        if (k === 0) { ctx.moveTo(xb, y1); } else { ctx.lineTo(xb, y1); }
+        ctx.lineTo(xt, y0);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#64748b"; ctx.font = "13px system-ui";
+    ctx.fillText("شريط الكسوة مفرود (الطول = محيط القاعدة)", 8, 16);
+  }
+
+  function render() {
+    var d = compute();
+    setHidden("slatsOptions", d.type !== "slats");
+    setHidden("kerfOptions", d.type !== "kerf");
+
+    var inner = d.mode === "inner";
+    el("lblBotW").textContent = inner ? "عرض الحشوة السفلية (من جوّا)" : "عرض القاعدة السفلية (خارجي)";
+    el("lblBotD").textContent = inner ? "عمق الحشوة السفلية (من جوّا)" : "عمق القاعدة السفلية (خارجي)";
+    el("lblTopW").textContent = inner ? "عرض الحشوة العلوية (من جوّا)" : "عرض القاعدة العلوية (خارجي)";
+    el("lblTopD").textContent = inner ? "عمق الحشوة العلوية (من جوّا)" : "عمق القاعدة العلوية (خارجي)";
+
+    el("stats").innerHTML = [
+      ["سماكة اللوح", d.T + " مم"],
+      ["ارتفاع الرجل", d.H + " مم"],
+      ["سماكة الكسوة المستخدمة", d.tc + " مم"],
+      ["الرجل من برّا - سفلية", d.botW.toFixed(1) + " × " + d.botD.toFixed(1)],
+      ["الرجل من برّا - علوية", d.topW.toFixed(1) + " × " + d.topD.toFixed(1)],
+      ["الحشوة من جوّا - سفلية", d.innerBotW.toFixed(1) + " × " + d.innerBotD.toFixed(1)],
+      ["الحشوة من جوّا - علوية", d.innerTopW.toFixed(1) + " × " + d.innerTopD.toFixed(1)],
+      ["محيط القاعدة السفلية", d.Lbot.toFixed(0) + " مم"],
+      ["محيط القاعدة العلوية", d.Ltop.toFixed(0) + " مم"],
+      ["طول ميل الكسوة", d.slant.toFixed(0) + " مم"],
+      ["المسافة بين الحشوات", d.ribSpacing.toFixed(1) + " مم"],
+      [d.type === "slats" ? "عدد المساطر" : "عدد الشقوق",
+       d.type === "slats" ? d.slatCount + " مسطرة" : d.kerfCount + " شق"],
+      d.type === "slats" ? ["عرض المسطرة عند القاعدة", d.slatBottomW.toFixed(2) + " مم"] : ["المسافة بين الشقوق", d.kerfStep.toFixed(2) + " مم"],
+      d.type === "slats" ? ["عرض المسطرة عند الأعلى", d.slatTopW.toFixed(2) + " مم"] : ["عمق الشق", d.depth.toFixed(1) + " مم"]
+    ].map(function (p) {
+      return '<div class="stat"><div class="k">' + p[0] + '</div><div class="v">' + p[1] + "</div></div>";
+    }).join("");
+
+    var rows = d.ribRows.map(function (r) {
+      return "<tr><td>" + r.n + "</td><td>" + r.fromFloor.toFixed(0) + "</td><td>" +
+        r.w.toFixed(1) + " × " + r.d.toFixed(1) + "</td></tr>";
+    }).join("");
+    el("ribTable").innerHTML =
+      '<table><thead><tr><th>الحشوة</th><th>بعدها عن الأرض</th><th>المقاس (عرض × عمق)</th></tr></thead><tbody>' +
+      rows + "</tbody></table>";
+
+    el("summaryText").innerHTML = d.type === "slats"
+      ? "المساطر: <strong>" + d.slatCount + "</strong> مسطرة بنفس العرض بالضبط، بتغطي المحيط من أول طرف لآخر طرف وبتقفل الدورة بدون فراغ وبدون فتيل. عرضها عند القاعدة <strong>" +
+        d.slatBottomW.toFixed(2) + " مم</strong> وبتضيق للأعلى <strong>" + d.slatTopW.toFixed(2) +
+        " مم</strong>، وطولها <strong>" + d.slant.toFixed(0) + " مم</strong> (طول الميل، مش الارتفاع الأفقي، لأن الرجل مايلة)."
+      : "الشريط: طوله <strong>" + d.Lbot.toFixed(0) + " مم</strong> عند القاعدة و<strong>" +
+        d.Ltop.toFixed(0) + " مم</strong> عند الأعلى، وطول ميله <strong>" + d.slant.toFixed(0) +
+        " مم</strong>، مع <strong>" + d.kerfCount + "</strong> شق بعمق <strong>" + d.depth.toFixed(1) +
+        " مم</strong> (بيضل " + (d.T - d.depth).toFixed(1) + " مم للوجه الأملس).";
+
+    drawPreview(d);
+    drawFlat(d);
+  }
+
+  // ---------- DXF ----------
+  function dxfDocument(entities, layers, extents) {
+    var L = [];
+    function w() { for (var i = 0; i < arguments.length; i++) L.push(String(arguments[i])); }
+
+    w("0", "SECTION", "2", "HEADER");
+    w("9", "$ACADVER", "1", "AC1009");
+    w("9", "$INSBASE", "10", "0.0", "20", "0.0", "30", "0.0");
+    w("9", "$EXTMIN", "10", extents.minX.toFixed(3), "20", extents.minY.toFixed(3), "30", "0.0");
+    w("9", "$EXTMAX", "10", extents.maxX.toFixed(3), "20", extents.maxY.toFixed(3), "30", "0.0");
+    w("0", "ENDSEC");
+
+    w("0", "SECTION", "2", "TABLES");
+    w("0", "TABLE", "2", "LTYPE", "70", "1");
+    w("0", "LTYPE", "2", "CONTINUOUS", "70", "64", "3", "Solid line", "72", "65", "73", "0", "40", "0.0");
+    w("0", "ENDTAB");
+    w("0", "TABLE", "2", "LAYER", "70", String(layers.length));
+    for (var i = 0; i < layers.length; i++) {
+      w("0", "LAYER", "2", layers[i].name, "70", "0", "62", String(layers[i].color), "6", "CONTINUOUS");
+    }
+    w("0", "ENDTAB");
+    w("0", "ENDSEC");
+
+    w("0", "SECTION", "2", "ENTITIES");
+    for (var e = 0; e < entities.length; e++) {
+      var ent = entities[e];
+      w("0", "POLYLINE", "8", ent.layer, "66", "1", "10", "0.0", "20", "0.0", "30", "0.0",
+        "70", ent.closed ? "1" : "0");
+      for (var p = 0; p < ent.points.length; p++) {
+        w("0", "VERTEX", "8", ent.layer,
+          "10", ent.points[p][0].toFixed(3), "20", ent.points[p][1].toFixed(3), "30", "0.0");
+      }
+      w("0", "SEQEND", "8", ent.layer);
+    }
+    w("0", "ENDSEC", "0", "EOF");
+    return L.join("\r\n") + "\r\n";
+  }
+
+  function buildDXF(d) {
+    var entities = [], layers = [], ext = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+    var gap = 40, cursorX = 0;
+
+    function track(pts, ox, oy) {
+      for (var i = 0; i < pts.length; i++) {
+        var x = pts[i][0] + ox, y = pts[i][1] + oy;
+        if (x < ext.minX) ext.minX = x;
+        if (y < ext.minY) ext.minY = y;
+        if (x > ext.maxX) ext.maxX = x;
+        if (y > ext.maxY) ext.maxY = y;
+      }
+    }
+    function addPoly(layer, pts, closed, ox, oy) {
+      ox = ox || 0; oy = oy || 0;
+      var moved = pts.map(function (p) { return [p[0] + ox, p[1] + oy]; });
+      track(moved, 0, 0);
+      entities.push({ layer: layer, points: moved, closed: closed });
+    }
+
+    // ribs: one closed outline each, bottom rib first, left to right
+    for (var i = 0; i < d.ribRows.length; i++) {
+      var row = d.ribRows[i];
+      var pts = shapePoints(row.w, row.d, d.shape, 72);
+      var minX = Infinity, minY = Infinity;
+      pts.forEach(function (p) { if (p[0] < minX) minX = p[0]; if (p[1] < minY) minY = p[1]; });
+      var ox = cursorX - minX;
+      var oy = 0 - minY;
+      var name = "RIB_" + (i + 1) + (i === 0 ? "_BOTTOM" : (i === d.ribRows.length - 1 ? "_TOP" : "")) +
+                 "_" + row.w.toFixed(0) + "x" + row.d.toFixed(0);
+      addPoly(name, pts, true, ox, oy);
+      layers.push({ name: name, color: i === 0 ? 5 : (i === d.ribRows.length - 1 ? 3 : 4) });
+      cursorX += (row.w) + gap;
+    }
+
+    // flat pattern of the cladding, below the ribs
+    var stripY = Math.max.apply(null, d.ribRows.map(function (r) { return r.d; })) + 150;
+    var cx = d.Lbot / 2;
+    var halfB = d.Lbot / 2, halfT = d.Ltop / 2;
+    var outline = [
+      [cx - halfB, stripY],
+      [cx + halfB, stripY],
+      [cx + halfT, stripY + d.slant],
+      [cx - halfT, stripY + d.slant]
+    ];
+    addPoly("CLADDING_REF", outline, true, 0, 0);
+    layers.push({ name: "CLADDING_REF", color: 8 });
+
+    if (d.type === "slats") {
+      for (var k = 0; k < d.slatCount; k++) {
+        var xb0 = cx - halfB + k * d.slatBottomW;
+        var xt0 = cx - halfT + k * d.slatTopW;
+        var slat = [
+          [xb0, stripY],
+          [xb0 + d.slatBottomW, stripY],
+          [xt0 + d.slatTopW, stripY + d.slant],
+          [xt0, stripY + d.slant]
+        ];
+        addPoly("SLATS", slat, true, 0, 0);
+      }
+      layers.push({ name: "SLATS", color: 3 });
+    } else {
+      // one continuous zig-zag between the two edges; each turn is a semicircle
+      // that sticks out past the cut edge, so the bit plunges once and runs to the end
+      var path = [], segs = 10;
+      function grooveBottom(k) {
+        return cx - halfB + ((d.kerfMargin + k * d.kerfStep) / d.Lbot) * d.Lbot;
+      }
+      function grooveTop(k) {
+        return cx - halfT + ((d.kerfMargin + k * d.kerfStep) / d.Lbot) * d.Ltop;
+      }
+      function turn(fromX, toX, y, dir) {
+        var midX = (fromX + toX) / 2, rad = (toX - fromX) / 2;
+        for (var s = 1; s <= segs; s++) {
+          var t = Math.PI * s / segs;
+          path.push([midX - rad * Math.cos(t), y + dir * rad * Math.sin(t)]);
+        }
+      }
+      path.push([grooveBottom(0), stripY]);
+      for (var j = 0; j < d.kerfCount; j++) {
+        path.push([grooveTop(j), stripY + d.slant]);
+        if (j < d.kerfCount - 1) {
+          turn(grooveTop(j), grooveTop(j + 1), stripY + d.slant, 1);
+          path.push([grooveBottom(j + 1), stripY]);
+          if (j < d.kerfCount - 2) turn(grooveBottom(j + 1), grooveBottom(j + 2), stripY, -1);
+        }
+      }
+      addPoly("KERF", path, false, 0, 0);
+      layers.push({ name: "KERF", color: 2 });
+    }
+
+    return dxfDocument(entities, layers, ext);
+  }
+
+  function exportDXF() {
+    var d = compute();
+    var text = buildDXF(d);
+    var name = "قاعدة طاولة " + Math.round(d.H) + " مم " + (d.type === "slats" ? "مساطر" : "شريط") + ".dxf";
+    var blob = new Blob([text], { type: "application/dxf" });
+    if (window.navigator && window.navigator.msSaveOrOpenBlob) {
+      window.navigator.msSaveOrOpenBlob(blob, name);
+      return;
+    }
+    if (typeof URL !== "undefined" && URL.createObjectURL) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      if (typeof a.download === "undefined") {
+        window.open(url, "_blank");
+        return;
+      }
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      return;
+    }
+    // last resort: show the DXF so he can save it by hand
+    var w = window.open("", "_blank");
+    if (w) { w.document.write("<pre>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</pre>"); }
+  }
+
+  // ---------- wire up ----------
+  INPUTS.forEach(function (id) {
+    var node = el(id);
+    if (!node) return;
+    node.addEventListener("input", render);
+    node.addEventListener("change", render);
+  });
+  el("calcBtn").addEventListener("click", render);
+  el("dxfBtn").addEventListener("click", exportDXF);
+  render();
+})();
+</script>
+</body>
+</html>
