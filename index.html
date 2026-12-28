@@ -39,8 +39,8 @@
 </head>
 <body>
 <header>
-  <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة + DXF</h1>
-  <p>سماكة اللوح 16.6 مم افتراضي • الحشوات على شكل مقطع الرجل (كبسولة أو بيضاوي) • تصدير DXF للـArtCAM • نسخة 2</p>
+  <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة مفرودة + DXF</h1>
+  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 3</p>
 </header>
 
 <div class="container">
@@ -96,11 +96,12 @@
         <div class="field"><label>عرض المسطرة (مم)</label><input id="slatWidth" type="number" step="0.5" value="25" /></div>
         <div class="field"><label>سماكة المسطرة (مم)</label><input id="slatThick" type="number" step="0.5" value="6" /></div>
       </div>
+      <div class="field"><label>فراغ بين المساطر بالتخطيط (مم)</label><input id="layoutGap" type="number" step="0.5" value="3" /></div>
     </div>
 
     <div id="kerfOptions" class="hidden">
       <div class="grid-2">
-        <div class="field"><label>المسافة بين الشقوق (مم)</label><input id="kerfPitch" type="number" step="0.5" value="12" /></div>
+        <div class="field"><label>المسافة بين الشقوق (على قوس القاعدة)</label><input id="kerfPitch" type="number" step="0.5" value="19" /></div>
         <div class="field"><label>عمق الشق (مم)</label><input id="kerfDepth" type="number" step="0.5" value="12.5" /></div>
       </div>
     </div>
@@ -111,20 +112,21 @@
     </div>
 
     <div class="note">
-      الملف بيطلع تخطيط قص: كل حشوة على طبقة لحالها، وطبقة SLATS للمساطر أو KERF لخط التفريغة الواحد المتصل.
-      المساطر كلها بنفس العرض وبتقفل الدورة بدون فراغ وبدون فتيل.
-      لو الرجل مدوّرة: حط العرض = العمق وبيطلع دايرة.
-      خط التفريغة بيمتد شويّ برّا حدود الشريط (زي رجل القونص المعتمدة) عشان الريشة تنزل مرة وحدة.
+      الملف بيطلع: كل حشوة على طبقة لحالها (RIB_…)، والكسوة مفرودة على شكلها الحقيقي.
+      المساطر: كل مسطرة قطعة مقوّسة على طبقة SLATS. الشريط: قطعة وحدة على CLADDING مع خط تفريغة واحد متصل على KERF،
+      ولفّاته بارزة برّا حد القص زي رجل القونص المعتمدة. طبقة CLADDING_REF مرجع للحدود بس — مش للقص.
+      لو الرجل مدوّرة: حط العرض = العمق.
     </div>
   </section>
 
   <section class="card">
     <h2>النتائج والمعاينة</h2>
     <div class="stats" id="stats"></div>
-    <canvas id="preview" width="1000" height="420"></canvas>
-    <canvas id="flat" width="1000" height="260"></canvas>
+    <canvas id="preview" width="1000" height="400"></canvas>
+    <canvas id="flat" width="1000" height="420"></canvas>
     <div id="ribTable"></div>
     <div id="summaryText" class="note"></div>
+    <div id="warnBox" class="warn hidden"></div>
   </section>
 </div>
 
@@ -134,24 +136,24 @@
 
   var el = function (id) { return document.getElementById(id); };
   var INPUTS = ["height","boardThick","inputMode","botW","botD","topW","topD","ribCount","clearance",
-                "shape","claddingType","slatWidth","slatThick","kerfPitch","kerfDepth"];
+                "shape","claddingType","slatWidth","slatThick","layoutGap","kerfPitch","kerfDepth"];
 
   function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
-  function setHidden(id, hide) {
-    var n = el(id);
-    if (!n) return;
-    var c = (" " + n.className + " ").replace(/\s*hidden\s*/g, " ").replace(/^\s+|\s+$/g, "");
-    n.className = hide ? (c ? c + " hidden" : "hidden") : c;
-  }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function num(id, dflt, a, b) {
     var v = parseFloat(el(id).value);
     if (!isFinite(v)) v = dflt;
     return clamp(v, a, b);
   }
+  function setHidden(id, hide) {
+    var n = el(id);
+    if (!n) return;
+    var c = (" " + n.className + " ").replace(/\s*hidden\s*/g, " ").replace(/^\s+|\s+$/g, "");
+    n.className = hide ? (c ? c + " hidden" : "hidden") : c;
+  }
+  function d2(a, b) { return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2)); }
 
-  // ---------- geometry ----------
-  // perimeter of the plan shape, exact for the capsule, Ramanujan for the ellipse
+  // ---------- plan shapes ----------
   function perimeter(w, d, shape) {
     if (shape === "ellipse") {
       var a = w / 2, b = d / 2;
@@ -161,7 +163,6 @@
     return 2 * (W - D) + Math.PI * D;
   }
 
-  // closed outline points of the plan shape, centred on (0,0)
   function shapePoints(w, d, shape, seg) {
     seg = seg || 96;
     var pts = [], i, t;
@@ -170,31 +171,34 @@
         t = 2 * Math.PI * i / seg;
         pts.push([w / 2 * Math.cos(t), d / 2 * Math.sin(t)]);
       }
-      return pts;
+      return dedupe(pts);
     }
     var W = Math.max(w, d), D = Math.min(w, d);
     var swap = d > w;
-    var r = D / 2, a = (W - D) / 2, n = Math.max(6, Math.round(seg / 4));
-    // bottom straight edge
+    var r = D / 2, a = (W - D) / 2, n = Math.max(8, Math.round(seg / 4));
     pts.push([-a, -r]);
-    pts.push([a, -r]);
-    // right cap: -90deg -> +90deg
-    for (i = 1; i <= n; i++) {
+    for (i = 0; i <= n; i++) {
       t = -Math.PI / 2 + Math.PI * i / n;
       pts.push([a + r * Math.cos(t), r * Math.sin(t)]);
     }
-    // top straight edge
-    pts.push([-a, r]);
-    // left cap: +90deg -> +270deg
-    for (i = 1; i <= n; i++) {
+    for (i = 0; i <= n; i++) {
       t = Math.PI / 2 + Math.PI * i / n;
       pts.push([-a + r * Math.cos(t), r * Math.sin(t)]);
     }
     if (swap) pts = pts.map(function (p) { return [p[1], p[0]]; });
-    return pts;
+    return dedupe(pts);
   }
 
-  // ---------- the numbers ----------
+  function dedupe(pts) {
+    var out = [];
+    for (var i = 0; i < pts.length; i++) {
+      if (!out.length || d2(out[out.length - 1], pts[i]) > 1e-6) out.push(pts[i]);
+    }
+    if (out.length > 1 && d2(out[0], out[out.length - 1]) < 1e-6) out.pop();
+    return out;
+  }
+
+  // ---------- numbers ----------
   function compute() {
     var H = num("height", 720, 50, 5000);
     var T = num("boardThick", 16.6, 2, 60);
@@ -207,13 +211,12 @@
     var type = el("claddingType").value;
     var slatW = num("slatWidth", 25, 8, 300);
     var slatT = num("slatThick", 6, 2, 40);
-    var pitch = num("kerfPitch", 12, 4, 100);
+    var gap = num("layoutGap", 3, 0, 60);
+    var pitch = num("kerfPitch", 19, 4, 200);
     var depth = Math.min(T - 2, Math.max(1, num("kerfDepth", 12.5, 1, T - 2)));
 
-    // the cladding is what actually surrounds the ribs, so its own thickness counts
     var tc = type === "slats" ? slatT : T;
 
-    // he either types the outside of the leg or the ribs' own size; the other side is derived
     var botW, botD, topW, topD, innerBotW, innerBotD, innerTopW, innerTopD;
     if (mode === "inner") {
       innerBotW = a1; innerBotD = b1; innerTopW = a2; innerTopD = b2;
@@ -229,13 +232,12 @@
       innerTopD = Math.max(40, topD - 2 * (tc + clr));
     }
 
-    // cladding inner face sits on the rib stack
-    var Lbot = perimeter(Math.max(40, botW - 2 * tc), Math.max(40, botD - 2 * tc), shape);
-    var Ltop = perimeter(Math.max(40, topW - 2 * tc), Math.max(40, topD - 2 * tc), shape);
-    var Lavg = (Lbot + Ltop) / 2;
-    var slant = Math.sqrt(H * H + Math.pow((Lbot - Ltop) / (2 * Math.PI), 2));
+    // the cladding is worked on its mid surface
+    var midBotW = Math.max(40, botW - tc), midBotD = Math.max(40, botD - tc);
+    var midTopW = Math.max(40, topW - tc), midTopD = Math.max(40, topD - tc);
+    var Lbot = perimeter(midBotW, midBotD, shape);
+    var Ltop = perimeter(midTopW, midTopD, shape);
 
-    var ribSpacing = H / (ribs - 1);
     var ribRows = [];
     for (var i = 0; i < ribs; i++) {
       var r = i / (ribs - 1);
@@ -247,127 +249,195 @@
       });
     }
 
-    // slats: one count for the whole ring, every slat the same width, so the last slat
-    // closes the circle at the first one with no gap and no filler strip (فتيل)
-    var slatCount = Math.max(2, Math.round(Lbot / slatW));
-    var slatBottomW = Lbot / slatCount;
-    var slatTopW = Ltop / slatCount;
-
-    // kerf grooves: keep the pitch exact, split the leftover equally at both ends
-    var kerfCount = Math.max(2, Math.round(Lbot / pitch));
-    var kerfStep = Lbot / kerfCount;
+    var nSlat = Math.max(2, Math.round(Lbot / slatW));
+    // kerf: keep the spacing exact and split the leftover equally at both ends,
+    // the way the approved cone leg does (19 mm on the bottom arc)
+    var kerfCount = Math.max(2, Math.floor(Lbot / pitch));
+    var kerfStep = pitch;
     var kerfMargin = (Lbot - (kerfCount - 1) * kerfStep) / 2;
+    var round = Math.abs(botW - botD) < 0.5 && Math.abs(topW - topD) < 0.5;
 
     return {
-      H: H, T: T, tc: tc, mode: mode, botW: botW, botD: botD, topW: topW, topD: topD,
-      ribs: ribs, clr: clr, shape: shape, type: type,
+      H: H, T: T, tc: tc, mode: mode, shape: shape, type: type,
+      botW: botW, botD: botD, topW: topW, topD: topD,
       innerBotW: innerBotW, innerBotD: innerBotD, innerTopW: innerTopW, innerTopD: innerTopD,
-      Lbot: Lbot, Ltop: Ltop, Lavg: Lavg, slant: slant,
-      ribSpacing: ribSpacing, ribRows: ribRows,
-      slatW: slatW, slatT: slatT, slatCount: slatCount, slatBottomW: slatBottomW, slatTopW: slatTopW,
-      pitch: pitch, depth: depth, kerfCount: kerfCount, kerfStep: kerfStep, kerfMargin: kerfMargin
+      midBotW: midBotW, midBotD: midBotD, midTopW: midTopW, midTopD: midTopD,
+      Lbot: Lbot, Ltop: Ltop, ribs: ribs, ribRows: ribRows,
+      slatW: slatW, slatT: slatT, gap: gap, nSlat: nSlat,
+      slatBottomW: Lbot / nSlat, slatTopW: Ltop / nSlat,
+      pitch: pitch, depth: depth, kerfCount: kerfCount, kerfStep: kerfStep, kerfMargin: kerfMargin, round: round
     };
   }
 
+  // ---------- unrolled (developed) cladding surface ----------
+  // Every pair of neighbouring plan points at the bottom and at the top is a flat quad,
+  // so the surface unrolls into a curved band: a round leg gives the annular sector of the
+  // approved cone leg, a capsule gives straight sides and curved ends.
+  function sideOf(a, b, p) {
+    var v = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    return v > 1e-9 ? 1 : (v < -1e-9 ? -1 : 0);
+  }
+  // pick the circle intersection that sits on the wanted side of a reference line
+  // (the shared edge of the previous quad), not of the two centres
+  function circlePick(c1, r1, c2, r2, refA, refB, want) {
+    var dx = c2[0] - c1[0], dy = c2[1] - c1[1];
+    var D = Math.sqrt(dx * dx + dy * dy);
+    if (D < 1e-9) return [c1[0], c1[1] + r1];
+    var a = (r1 * r1 - r2 * r2 + D * D) / (2 * D);
+    var h2 = r1 * r1 - a * a;
+    var h = h2 > 0 ? Math.sqrt(h2) : 0;
+    var mx = c1[0] + a * dx / D, my = c1[1] + a * dy / D;
+    var px = -dy / D * h, py = dx / D * h;
+    var p1 = [mx + px, my + py], p2 = [mx - px, my - py];
+    return sideOf(refA, refB, p1) === want ? p1 : p2;
+  }
+  function d3(a, b) {
+    return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+  }
+
+  function develop(bot, top, H) {
+    var N = bot.length;
+    var B = bot.concat([bot[0]]), T = top.concat([top[0]]);
+    var pB = [], pT = [], i;
+    function bot3(k) { return [B[k][0], B[k][1], 0]; }
+    function top3(k) { return [T[k][0], T[k][1], H]; }
+
+    pB[0] = [0, 0];
+    pB[1] = [d2(B[0], B[1]), 0];
+    pT[0] = circlePick(pB[0], d3(bot3(0), top3(0)), pB[1], d3(bot3(1), top3(0)), pB[0], pB[1], 1);
+    pT[1] = circlePick(pT[0], d2(T[0], T[1]), pB[1], d3(bot3(1), top3(1)), pB[0], pB[1], 1);
+
+    for (i = 1; i < N; i++) {
+      // the next quad folds out on the far side of the shared edge (pB[i] -> pT[i])
+      var want = -sideOf(pB[i], pT[i], pB[i - 1]) || 1;
+      pB[i + 1] = circlePick(pB[i], d2(B[i], B[i + 1]), pT[i], d3(bot3(i + 1), top3(i)), pB[i], pT[i], want);
+      pT[i + 1] = circlePick(pT[i], d2(T[i], T[i + 1]), pB[i + 1], d3(bot3(i + 1), top3(i + 1)), pB[i], pT[i], want);
+    }
+
+    // checks: the unrolled bottom edge must keep the plan perimeter, and the two seam
+    // edges are the same edge in space, so they must come out the same length
+    var runBottom = 0, runTop = 0;
+    for (i = 0; i < N; i++) { runBottom += d2(pB[i], pB[i + 1]); runTop += d2(pT[i], pT[i + 1]); }
+    var seamA = d2(pB[0], pT[0]), seamB = d2(pB[N], pT[N]);
+
+    return { B: pB, T: pT, n: N, runBottom: runBottom, runTop: runTop,
+             seamA: seamA, seamB: seamB, gap: d2(pB[N], pB[0]) };
+  }
+
+  function polyLen(P) {
+    var s = 0;
+    for (var i = 0; i < P.length - 1; i++) s += d2(P[i], P[i + 1]);
+    return s;
+  }
+  function pointAt(P, f) {
+    var total = polyLen(P), target = total * clamp(f, 0, 1), acc = 0;
+    for (var i = 0; i < P.length - 1; i++) {
+      var seg = d2(P[i], P[i + 1]);
+      if (acc + seg >= target - 1e-9) {
+        var t = seg > 1e-9 ? (target - acc) / seg : 0;
+        return { p: [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t], i: i, t: t };
+      }
+      acc += seg;
+    }
+    return { p: [P[P.length - 1][0], P[P.length - 1][1]], i: P.length - 2, t: 1 };
+  }
+  function partBetween(P, f0, f1) {
+    var A = pointAt(P, f0), Bp = pointAt(P, f1), out = [A.p], i;
+    if (Bp.i > A.i) { for (i = A.i + 1; i <= Bp.i; i++) out.push(P[i]); }
+    out.push(Bp.p);
+    return dedupe(out);
+  }
+
   // ---------- preview ----------
+  function drawPoly(ctx, pts, s, ox, oy, flipY) {
+    ctx.beginPath();
+    for (var i = 0; i < pts.length; i++) {
+      var x = ox + pts[i][0] * s;
+      var y = flipY ? oy - pts[i][1] * s : oy + pts[i][1] * s;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  }
+
   function drawPreview(d) {
     var c = el("preview"), ctx = c.getContext("2d");
     ctx.clearRect(0, 0, c.width, c.height);
-
-    // left half: elevation, right half: plan of the rib stack
-    var halfW = c.width * 0.46;
-    var padY = 26;
+    var halfW = c.width * 0.46, padY = 26;
     var scale = Math.min((c.height - padY * 2) / d.H, (halfW - 40) / Math.max(d.botW, d.topW));
-
-    var cx = halfW / 2;
-    var yTop = padY, yBot = padY + d.H * scale;
+    var cx = halfW / 2, yTop = padY, yBot = padY + d.H * scale;
     var bw = d.botW * scale, tw = d.topW * scale;
 
     ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(cx - tw / 2, yTop);
-    ctx.lineTo(cx + tw / 2, yTop);
-    ctx.lineTo(cx + bw / 2, yBot);
-    ctx.lineTo(cx - bw / 2, yBot);
-    ctx.closePath();
-    ctx.stroke();
+    ctx.moveTo(cx - tw / 2, yTop); ctx.lineTo(cx + tw / 2, yTop);
+    ctx.lineTo(cx + bw / 2, yBot); ctx.lineTo(cx - bw / 2, yBot);
+    ctx.closePath(); ctx.stroke();
 
+    ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.5;
+    for (var i = 0; i < d.ribRows.length; i++) {
+      var row = d.ribRows[i], y = yBot - row.fromFloor * scale, w = row.w * scale;
+      ctx.beginPath(); ctx.moveTo(cx - w / 2, y); ctx.lineTo(cx + w / 2, y); ctx.stroke();
+    }
     ctx.fillStyle = "#64748b"; ctx.font = "13px system-ui";
     ctx.fillText("منظر جانبي", 8, 16);
 
-    // ribs in elevation
-    ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.5;
-    for (var i = 0; i < d.ribRows.length; i++) {
-      var row = d.ribRows[i];
-      var y = yBot - row.fromFloor * scale;
-      var w = row.w * scale;
-      ctx.beginPath(); ctx.moveTo(cx - w / 2, y); ctx.lineTo(cx + w / 2, y); ctx.stroke();
-    }
-
-    // plan: bottom and top rib outlines
-    var planCx = halfW + (c.width - halfW) / 2;
-    var planCy = c.height / 2 + 6;
+    var planCx = halfW + (c.width - halfW) / 2, planCy = c.height / 2 + 6;
     var planScale = Math.min((c.width - halfW - 60) / Math.max(d.innerBotW, d.innerBotD),
                              (c.height - 70) / Math.max(d.innerBotW, d.innerBotD));
     ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
-    drawPoly(ctx, shapePoints(d.innerBotW, d.innerBotD, d.shape, 64), planCx, planCy, planScale);
+    drawPoly(ctx, shapePoints(d.innerBotW, d.innerBotD, d.shape, 64), planScale, planCx, planCy, true);
+    ctx.stroke();
     ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.5;
-    drawPoly(ctx, shapePoints(d.innerTopW, d.innerTopD, d.shape, 64), planCx, planCy, planScale);
+    drawPoly(ctx, shapePoints(d.innerTopW, d.innerTopD, d.shape, 64), planScale, planCx, planCy, true);
+    ctx.stroke();
     ctx.fillStyle = "#64748b";
     ctx.fillText("مقطع الحشوة: السفلية (أزرق) والعلوية (أخضر)", halfW + 12, 16);
   }
 
-  function drawPoly(ctx, pts, cx, cy, s) {
-    ctx.beginPath();
-    for (var i = 0; i < pts.length; i++) {
-      var x = cx + pts[i][0] * s, y = cy - pts[i][1] * s;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.stroke();
-  }
-
-  function drawFlat(d) {
+  function drawFlat(d, dev) {
     var c = el("flat"), ctx = c.getContext("2d");
     ctx.clearRect(0, 0, c.width, c.height);
-    var padX = 30, padY = 26;
-    var s = Math.min((c.width - padX * 2) / d.Lbot, (c.height - padY * 2) / d.slant);
-    var x0 = (c.width - d.Lbot * s) / 2;
-    var y1 = c.height - padY;             // bottom edge
-    var y0 = y1 - d.slant * s;            // top edge
-    var halfB = d.Lbot / 2 * s, halfT = d.Ltop / 2 * s;
-    var cx = c.width / 2;
+    var padX = 26, padY = 30;
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, i;
+    for (i = 0; i < dev.B.length; i++) {
+      minX = Math.min(minX, dev.B[i][0]); maxX = Math.max(maxX, dev.B[i][0]);
+      minY = Math.min(minY, dev.B[i][1]); maxY = Math.max(maxY, dev.B[i][1]);
+      minX = Math.min(minX, dev.T[i][0]); maxX = Math.max(maxX, dev.T[i][0]);
+      minY = Math.min(minY, dev.T[i][1]); maxY = Math.max(maxY, dev.T[i][1]);
+    }
+    var w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
+    var s = Math.min((c.width - padX * 2) / w, (c.height - padY * 2) / h);
+    var ox = padX + (c.width - padX * 2 - w * s) / 2 - minX * s;
+    var oy = padY + (c.height - padY * 2 - h * s) / 2 + maxY * s;
 
+    // outline
+    var outline = dev.B.concat(dev.T.slice().reverse());
     ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx - halfB, y1); ctx.lineTo(cx + halfB, y1);
-    ctx.lineTo(cx + halfT, y0); ctx.lineTo(cx - halfT, y0);
+    drawPoly(ctx, outline, s, ox, oy, true);
     ctx.closePath(); ctx.stroke();
 
     if (d.type === "slats") {
       ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1;
-      for (var i = 1; i < d.slatCount; i++) {
-        var f = i / d.slatCount;
+      for (i = 1; i < d.nSlat; i++) {
+        var f = i / d.nSlat;
+        var a = pointAt(dev.B, f).p, b = pointAt(dev.T, f).p;
         ctx.beginPath();
-        ctx.moveTo(cx - halfB + f * d.Lbot * s, y1);
-        ctx.lineTo(cx - halfT + f * d.Ltop * s, y0);
+        ctx.moveTo(ox + a[0] * s, oy - a[1] * s);
+        ctx.lineTo(ox + b[0] * s, oy - b[1] * s);
         ctx.stroke();
       }
     } else {
-      ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      var up = true;
-      for (var k = 0; k < d.kerfCount; k++) {
-        var f = (d.kerfMargin + k * d.kerfStep) / d.Lbot;
-        var xb = cx - halfB + f * d.Lbot * s;
-        var xt = cx - halfT + f * d.Ltop * s;
-        if (k === 0) { ctx.moveTo(xb, y1); } else { ctx.lineTo(xb, y1); }
-        ctx.lineTo(xt, y0);
+      ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 1;
+      for (i = 0; i < d.kerfCount; i++) {
+        var f2 = (d.kerfMargin + i * d.kerfStep) / d.Lbot;
+        var p = pointAt(dev.B, f2).p, q = pointAt(dev.T, f2).p;
+        ctx.beginPath();
+        ctx.moveTo(ox + p[0] * s, oy - p[1] * s);
+        ctx.lineTo(ox + q[0] * s, oy - q[1] * s);
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     ctx.fillStyle = "#64748b"; ctx.font = "13px system-ui";
-    ctx.fillText("شريط الكسوة مفرود (الطول = محيط القاعدة)", 8, 16);
+    ctx.fillText("الكسوة مفرودة على شكلها الحقيقي (طول القاعدة " + d.Lbot.toFixed(0) + " مم)", 8, 18);
   }
 
   function render() {
@@ -381,6 +451,10 @@
     el("lblTopW").textContent = inner ? "عرض الحشوة العلوية (من جوّا)" : "عرض القاعدة العلوية (خارجي)";
     el("lblTopD").textContent = inner ? "عمق الحشوة العلوية (من جوّا)" : "عمق القاعدة العلوية (خارجي)";
 
+    var botPts = shapePoints(d.midBotW, d.midBotD, d.shape, 360);
+    var topPts = shapePoints(d.midTopW, d.midTopD, d.shape, 360);
+    var dev = develop(botPts, topPts, d.H);
+
     el("stats").innerHTML = [
       ["سماكة اللوح", d.T + " مم"],
       ["ارتفاع الرجل", d.H + " مم"],
@@ -389,14 +463,17 @@
       ["الرجل من برّا - علوية", d.topW.toFixed(1) + " × " + d.topD.toFixed(1)],
       ["الحشوة من جوّا - سفلية", d.innerBotW.toFixed(1) + " × " + d.innerBotD.toFixed(1)],
       ["الحشوة من جوّا - علوية", d.innerTopW.toFixed(1) + " × " + d.innerTopD.toFixed(1)],
-      ["محيط القاعدة السفلية", d.Lbot.toFixed(0) + " مم"],
-      ["محيط القاعدة العلوية", d.Ltop.toFixed(0) + " مم"],
-      ["طول ميل الكسوة", d.slant.toFixed(0) + " مم"],
-      ["المسافة بين الحشوات", d.ribSpacing.toFixed(1) + " مم"],
+      ["طول قوس القاعدة", d.Lbot.toFixed(0) + " مم"],
+      ["طول قوس الأعلى", d.Ltop.toFixed(0) + " مم"],
+      ["المسافة بين الحشوات", (d.H / (d.ribs - 1)).toFixed(1) + " مم"],
       [d.type === "slats" ? "عدد المساطر" : "عدد الشقوق",
-       d.type === "slats" ? d.slatCount + " مسطرة" : d.kerfCount + " شق"],
-      d.type === "slats" ? ["عرض المسطرة عند القاعدة", d.slatBottomW.toFixed(2) + " مم"] : ["المسافة بين الشقوق", d.kerfStep.toFixed(2) + " مم"],
-      d.type === "slats" ? ["عرض المسطرة عند الأعلى", d.slatTopW.toFixed(2) + " مم"] : ["عمق الشق", d.depth.toFixed(1) + " مم"]
+       d.type === "slats" ? d.nSlat + " مسطرة" : d.kerfCount + " شق"],
+      d.type === "slats" ? ["عرض المسطرة عند القاعدة", d.slatBottomW.toFixed(2) + " مم"]
+                         : ["المسافة بين الشقوق", d.kerfStep.toFixed(2) + " مم"],
+      d.type === "slats" ? ["عرض المسطرة عند الأعلى", d.slatTopW.toFixed(2) + " مم"]
+                         : ["عمق الشق", d.depth.toFixed(1) + " مم"],
+      ["طول الميل عند الطرف", dev.seamA.toFixed(1) + " مم"],
+      ["فرق إغلاق الطرفين", Math.abs(dev.seamA - dev.seamB).toFixed(2) + " مم"]
     ].map(function (p) {
       return '<div class="stat"><div class="k">' + p[0] + '</div><div class="v">' + p[1] + "</div></div>";
     }).join("");
@@ -410,17 +487,30 @@
       rows + "</tbody></table>";
 
     el("summaryText").innerHTML = d.type === "slats"
-      ? "المساطر: <strong>" + d.slatCount + "</strong> مسطرة بنفس العرض بالضبط، بتغطي المحيط من أول طرف لآخر طرف وبتقفل الدورة بدون فراغ وبدون فتيل. عرضها عند القاعدة <strong>" +
-        d.slatBottomW.toFixed(2) + " مم</strong> وبتضيق للأعلى <strong>" + d.slatTopW.toFixed(2) +
-        " مم</strong>، وطولها <strong>" + d.slant.toFixed(0) + " مم</strong> (طول الميل، مش الارتفاع الأفقي، لأن الرجل مايلة)."
-      : "الشريط: طوله <strong>" + d.Lbot.toFixed(0) + " مم</strong> عند القاعدة و<strong>" +
-        d.Ltop.toFixed(0) + " مم</strong> عند الأعلى، وطول ميله <strong>" + d.slant.toFixed(0) +
-        " مم</strong>، مع <strong>" + d.kerfCount + "</strong> شق بعمق <strong>" + d.depth.toFixed(1) +
-        " مم</strong> (بيضل " + (d.T - d.depth).toFixed(1) + " مم للوجه الأملس).";
+      ? "المساطر: <strong>" + d.nSlat + "</strong> مسطرة، كل وحدة مأخوذة من الكسوة المفرودة (مقوّسة على الطرفين ومستقيمة على الضلعين)، " +
+        "عرضها عند القاعدة <strong>" + d.slatBottomW.toFixed(2) + " مم</strong> وعند الأعلى <strong>" + d.slatTopW.toFixed(2) +
+        " مم</strong>. مجموع عروض القاعدة = <strong>" + d.Lbot.toFixed(1) + " مم</strong> = محيط القاعدة، فبتقفل الدورة بدون فراغ وبدون فتيل."
+      : "الشريط: مفرود على شكل قوس (مش مستطيل ولا شبه منحرف) — طول قاعدته <strong>" + dev.runBottom.toFixed(1) +
+        " مم</strong> وطوله عند الأعلى <strong>" + dev.runTop.toFixed(1) + " مم</strong>، وطرفاه بينغلقوا على بعض بفرق <strong>" +
+        Math.abs(dev.seamA - dev.seamB).toFixed(2) + " مم</strong>، مع <strong>" + d.kerfCount +
+        "</strong> شق بعمق <strong>" + d.depth.toFixed(1) + " مم</strong>.";
+
+    var warn = el("warnBox");
+    if (d.type === "kerf" && !d.round) {
+      setHidden("warnBox", false);
+      warn.innerHTML = "تنبيه: الشريط الواحد بشقوق بيلفّ على رجل مدوّرة (قونص) بس. رجل الكبسولة/البيضاوي ما بتلفّها قطعة وحدة " +
+        "لأن الضلعين مستقيمين والطرفين مقوّسين. هاي القطعة المفرودة مرجع للقص؛ إما تعملها 4 قطع (ضلعين + طرفين) وتلزقهن، " +
+        "وإما تستعمل <strong>المساطر</strong> — وهي مقطوعة على شكلها الصح من نفس السطح.";
+    } else {
+      setHidden("warnBox", true);
+    }
 
     drawPreview(d);
-    drawFlat(d);
+    drawFlat(d, dev);
+    lastDev = dev;
   }
+
+  var lastDev = null;
 
   // ---------- DXF ----------
   function dxfDocument(entities, layers, extents) {
@@ -464,90 +554,113 @@
     var entities = [], layers = [], ext = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
     var gap = 40, cursorX = 0;
 
-    function track(pts, ox, oy) {
+    function track(pts) {
       for (var i = 0; i < pts.length; i++) {
-        var x = pts[i][0] + ox, y = pts[i][1] + oy;
-        if (x < ext.minX) ext.minX = x;
-        if (y < ext.minY) ext.minY = y;
-        if (x > ext.maxX) ext.maxX = x;
-        if (y > ext.maxY) ext.maxY = y;
+        if (pts[i][0] < ext.minX) ext.minX = pts[i][0];
+        if (pts[i][1] < ext.minY) ext.minY = pts[i][1];
+        if (pts[i][0] > ext.maxX) ext.maxX = pts[i][0];
+        if (pts[i][1] > ext.maxY) ext.maxY = pts[i][1];
       }
     }
-    function addPoly(layer, pts, closed, ox, oy) {
-      ox = ox || 0; oy = oy || 0;
-      var moved = pts.map(function (p) { return [p[0] + ox, p[1] + oy]; });
-      track(moved, 0, 0);
+    function addPoly(layer, pts, closed) {
+      var moved = pts.map(function (p) { return [p[0], p[1]]; });
+      track(moved);
       entities.push({ layer: layer, points: moved, closed: closed });
     }
 
-    // ribs: one closed outline each, bottom rib first, left to right
+    // ribs
     for (var i = 0; i < d.ribRows.length; i++) {
       var row = d.ribRows[i];
       var pts = shapePoints(row.w, row.d, d.shape, 72);
-      var minX = Infinity, minY = Infinity;
-      pts.forEach(function (p) { if (p[0] < minX) minX = p[0]; if (p[1] < minY) minY = p[1]; });
-      var ox = cursorX - minX;
-      var oy = 0 - minY;
+      var minX = Infinity, minY = Infinity, maxX = -Infinity;
+      pts.forEach(function (p) {
+        if (p[0] < minX) minX = p[0];
+        if (p[1] < minY) minY = p[1];
+        if (p[0] > maxX) maxX = p[0];
+      });
       var name = "RIB_" + (i + 1) + (i === 0 ? "_BOTTOM" : (i === d.ribRows.length - 1 ? "_TOP" : "")) +
                  "_" + row.w.toFixed(0) + "x" + row.d.toFixed(0);
-      addPoly(name, pts, true, ox, oy);
+      addPoly(name, pts.map(function (p) { return [p[0] - minX + cursorX, p[1] - minY]; }), true);
       layers.push({ name: name, color: i === 0 ? 5 : (i === d.ribRows.length - 1 ? 3 : 4) });
-      cursorX += (row.w) + gap;
+      cursorX += (maxX - minX) + gap;
     }
 
-    // flat pattern of the cladding, below the ribs
+    // developed cladding, below the ribs
+    var botPts = shapePoints(d.midBotW, d.midBotD, d.shape, 360);
+    var topPts = shapePoints(d.midTopW, d.midTopD, d.shape, 360);
+    var dev = develop(botPts, topPts, d.H);
+
+    var minY = 1e9, maxY = -1e9, minX2 = 1e9, i2;
+    for (i2 = 0; i2 < dev.B.length; i2++) {
+      minY = Math.min(minY, dev.B[i2][1], dev.T[i2][1]);
+      maxY = Math.max(maxY, dev.B[i2][1], dev.T[i2][1]);
+      minX2 = Math.min(minX2, dev.B[i2][0], dev.T[i2][0]);
+    }
     var stripY = Math.max.apply(null, d.ribRows.map(function (r) { return r.d; })) + 150;
-    var cx = d.Lbot / 2;
-    var halfB = d.Lbot / 2, halfT = d.Ltop / 2;
-    var outline = [
-      [cx - halfB, stripY],
-      [cx + halfB, stripY],
-      [cx + halfT, stripY + d.slant],
-      [cx - halfT, stripY + d.slant]
-    ];
-    addPoly("CLADDING_REF", outline, true, 0, 0);
+    var ox = -minX2, oy = stripY - minY;
+    function shift(p) { return [p[0] + ox, p[1] + oy]; }
+    var B = dev.B.map(shift), T = dev.T.map(shift);
+
+    // outline (reference for the slats, the cut line for the strip)
+    var outline = B.concat(T.slice().reverse());
+    addPoly("CLADDING_REF", outline, true);
     layers.push({ name: "CLADDING_REF", color: 8 });
 
     if (d.type === "slats") {
-      for (var k = 0; k < d.slatCount; k++) {
-        var xb0 = cx - halfB + k * d.slatBottomW;
-        var xt0 = cx - halfT + k * d.slatTopW;
-        var slat = [
-          [xb0, stripY],
-          [xb0 + d.slatBottomW, stripY],
-          [xt0 + d.slatTopW, stripY + d.slant],
-          [xt0, stripY + d.slant]
-        ];
-        addPoly("SLATS", slat, true, 0, 0);
+      var step = d.gap;
+      var xCursor = 0;
+      for (var k = 0; k < d.nSlat; k++) {
+        var f0 = k / d.nSlat, f1 = (k + 1) / d.nSlat;
+        var piece = partBetween(B, f0, f1).concat(partBetween(T, f1, f0));
+        var bx = 1e9;
+        for (i2 = 0; i2 < piece.length; i2++) if (piece[i2][0] < bx) bx = piece[i2][0];
+        var moved = piece.map(function (p) { return [p[0] - bx + xCursor, p[1]]; });
+        addPoly("SLATS", moved, true);
+        var maxx = -1e9;
+        for (i2 = 0; i2 < piece.length; i2++) if (piece[i2][0] - bx > maxx) maxx = piece[i2][0] - bx;
+        xCursor += maxx + step;
       }
       layers.push({ name: "SLATS", color: 3 });
     } else {
-      // one continuous zig-zag between the two edges; each turn is a semicircle
-      // that sticks out past the cut edge, so the bit plunges once and runs to the end
-      var path = [], segs = 10;
-      function grooveBottom(k) {
-        return cx - halfB + ((d.kerfMargin + k * d.kerfStep) / d.Lbot) * d.Lbot;
+      // one continuous zig-zag across the strip, loops turning outside the cut edge
+      var path = [], segs = 8;
+      function crossPoint(f) {
+        var a = pointAt(B, f).p, b = pointAt(T, f).p;
+        return { a: a, b: b };
       }
-      function grooveTop(k) {
-        return cx - halfT + ((d.kerfMargin + k * d.kerfStep) / d.Lbot) * d.Ltop;
+      function unit(a, b) {
+        var dx = b[0] - a[0], dy = b[1] - a[1], m = Math.sqrt(dx * dx + dy * dy) || 1;
+        return [dx / m, dy / m];
       }
-      function turn(fromX, toX, y, dir) {
-        var midX = (fromX + toX) / 2, rad = (toX - fromX) / 2;
+      function loop(from, to, dir) {
+        var mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2;
+        var rx = (to[0] - from[0]) / 2, ry = (to[1] - from[1]) / 2;
+        var rad = Math.sqrt(rx * rx + ry * ry);
         for (var s = 1; s <= segs; s++) {
           var t = Math.PI * s / segs;
-          path.push([midX - rad * Math.cos(t), y + dir * rad * Math.sin(t)]);
+          path.push([mx - rx * Math.cos(t) + dir[0] * rad * Math.sin(t),
+                     my - ry * Math.cos(t) + dir[1] * rad * Math.sin(t)]);
         }
       }
-      path.push([grooveBottom(0), stripY]);
+      var first = crossPoint(d.kerfMargin / d.Lbot);
+      path.push(first.a);
       for (var j = 0; j < d.kerfCount; j++) {
-        path.push([grooveTop(j), stripY + d.slant]);
+        var fj = (d.kerfMargin + j * d.kerfStep) / d.Lbot;
+        var cj = crossPoint(fj);
+        path.push(cj.b);
         if (j < d.kerfCount - 1) {
-          turn(grooveTop(j), grooveTop(j + 1), stripY + d.slant, 1);
-          path.push([grooveBottom(j + 1), stripY]);
-          if (j < d.kerfCount - 2) turn(grooveBottom(j + 1), grooveBottom(j + 2), stripY, -1);
+          var fj1 = (d.kerfMargin + (j + 1) * d.kerfStep) / d.Lbot;
+          var cj1 = crossPoint(fj1);
+          loop(cj.b, cj1.b, unit(cj.a, cj.b));
+          path.push(cj1.a);
+          if (j < d.kerfCount - 2) {
+            var fj2 = (d.kerfMargin + (j + 2) * d.kerfStep) / d.Lbot;
+            var cj2 = crossPoint(fj2);
+            loop(cj1.a, cj2.a, unit(cj1.b, cj1.a));
+          }
         }
       }
-      addPoly("KERF", path, false, 0, 0);
+      addPoly("KERF", path, false);
       layers.push({ name: "KERF", color: 2 });
     }
 
@@ -566,10 +679,7 @@
     if (typeof URL !== "undefined" && URL.createObjectURL) {
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
-      if (typeof a.download === "undefined") {
-        window.open(url, "_blank");
-        return;
-      }
+      if (typeof a.download === "undefined") { window.open(url, "_blank"); return; }
       a.href = url;
       a.download = name;
       document.body.appendChild(a);
@@ -578,12 +688,10 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
       return;
     }
-    // last resort: show the DXF so he can save it by hand
     var w = window.open("", "_blank");
     if (w) { w.document.write("<pre>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</pre>"); }
   }
 
-  // ---------- wire up ----------
   INPUTS.forEach(function (id) {
     var node = el(id);
     if (!node) return;
