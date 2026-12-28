@@ -40,7 +40,7 @@
 <body>
 <header>
   <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة مفرودة + DXF</h1>
-  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 3</p>
+  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 4</p>
 </header>
 
 <div class="container">
@@ -126,7 +126,6 @@
     <canvas id="flat" width="1000" height="420"></canvas>
     <div id="ribTable"></div>
     <div id="summaryText" class="note"></div>
-    <div id="warnBox" class="warn hidden"></div>
   </section>
 </div>
 
@@ -163,31 +162,49 @@
     return 2 * (W - D) + Math.PI * D;
   }
 
-  function shapePoints(w, d, shape, seg) {
+  // plan outline plus, for every segment, whether that segment is curved.
+  // A capsule's two flat sides are straight; its ends and an ellipse are curved.
+  function buildShape(w, d, shape, seg) {
     seg = seg || 96;
-    var pts = [], i, t;
+    var pts = [], curv = [], i, t;
     if (shape === "ellipse") {
       for (i = 0; i < seg; i++) {
         t = 2 * Math.PI * i / seg;
         pts.push([w / 2 * Math.cos(t), d / 2 * Math.sin(t)]);
+        curv.push(true);
       }
-      return dedupe(pts);
+      return dedupeShape(pts, curv);
     }
     var W = Math.max(w, d), D = Math.min(w, d);
     var swap = d > w;
     var r = D / 2, a = (W - D) / 2, n = Math.max(8, Math.round(seg / 4));
-    pts.push([-a, -r]);
-    for (i = 0; i <= n; i++) {
+    pts.push([-a, -r]); curv.push(false);           // bottom straight side
+    pts.push([a, -r]); curv.push(true);             // right end, curved
+    for (i = 1; i <= n; i++) {
       t = -Math.PI / 2 + Math.PI * i / n;
-      pts.push([a + r * Math.cos(t), r * Math.sin(t)]);
+      pts.push([a + r * Math.cos(t), r * Math.sin(t)]); curv.push(true);
     }
-    for (i = 0; i <= n; i++) {
+    curv[pts.length - 1] = false;                   // the top straight side
+    pts.push([-a, r]); curv.push(true);             // left end starts here
+    for (i = 1; i <= n; i++) {
       t = Math.PI / 2 + Math.PI * i / n;
-      pts.push([-a + r * Math.cos(t), r * Math.sin(t)]);
+      pts.push([-a + r * Math.cos(t), r * Math.sin(t)]); curv.push(true);
     }
     if (swap) pts = pts.map(function (p) { return [p[1], p[0]]; });
-    return dedupe(pts);
+    return dedupeShape(pts, curv);
   }
+
+  function dedupeShape(pts, curv) {
+    var P = [], C = [];
+    for (var i = 0; i < pts.length; i++) {
+      if (P.length && d2(P[P.length - 1], pts[i]) < 1e-6) continue;
+      P.push(pts[i]); C.push(curv[i]);
+    }
+    while (P.length > 2 && d2(P[0], P[P.length - 1]) < 1e-6) { P.pop(); C.pop(); }
+    return { pts: P, curved: C };
+  }
+
+  function shapePoints(w, d, shape, seg) { return buildShape(w, d, shape, seg).pts; }
 
   function dedupe(pts) {
     var out = [];
@@ -348,6 +365,116 @@
     return dedupe(out);
   }
 
+  // slice the unrolled strip between two fractions of the bottom edge; the top edge
+  // follows the same vertices, so both edges stay matched
+  function sliceByFractions(B, T, f0, f1) {
+    var A = pointAt(B, f0), Z = pointAt(B, f1);
+    function topAt(r) {
+      var i = r.i, t = r.t;
+      return [T[i][0] + (T[i + 1][0] - T[i][0]) * t, T[i][1] + (T[i + 1][1] - T[i][1]) * t];
+    }
+    var bottom = [A.p], top = [topAt(A)], i;
+    for (i = A.i + 1; i <= Z.i; i++) { bottom.push(B[i]); top.push(T[i]); }
+    bottom.push(Z.p); top.push(topAt(Z));
+    return { bottom: bottom, top: top };
+  }
+
+  // one continuous zig-zag inside one curved run: plunge once, run to the end,
+  // with the turn loops standing out past the cut edge
+  function buildRun(B, T, s, e, pitch) {
+    var sb = B.slice(s, e + 1), st = T.slice(s, e + 1);
+    var L = polyLen(sb);
+    if (L < 1) return null;
+    var count = Math.max(2, Math.floor(L / pitch));
+    var margin = (L - (count - 1) * pitch) / 2;
+    function cross(k) {
+      var fr = (margin + k * pitch) / L;
+      var r = pointAt(sb, fr);
+      var i = r.i, t = r.t;
+      var a = r.p;
+      var b = [st[i][0] + (st[i + 1][0] - st[i][0]) * t, st[i][1] + (st[i + 1][1] - st[i][1]) * t];
+      return { a: a, b: b };
+    }
+    function unit(a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], m = Math.sqrt(dx * dx + dy * dy) || 1; return [dx / m, dy / m]; }
+    var path = [], segs = 8;
+    function loop(from, to, dir) {
+      var mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2;
+      var rx = (to[0] - from[0]) / 2, ry = (to[1] - from[1]) / 2;
+      var rad = Math.sqrt(rx * rx + ry * ry);
+      for (var q = 1; q <= segs; q++) {
+        var t = Math.PI * q / segs;
+        path.push([mx - rx * Math.cos(t) + dir[0] * rad * Math.sin(t),
+                   my - ry * Math.cos(t) + dir[1] * rad * Math.sin(t)]);
+      }
+    }
+    var c0 = cross(0);
+    path.push(c0.a);
+    for (var j = 0; j < count; j++) {
+      var cj = cross(j);
+      path.push(cj.b);
+      if (j < count - 1) {
+        var cj1 = cross(j + 1);
+        loop(cj.b, cj1.b, unit(cj.a, cj.b));
+        path.push(cj1.a);
+        if (j < count - 2) loop(cj1.a, cross(j + 2).a, unit(cj1.b, cj1.a));
+      }
+    }
+    return { path: path, count: count };
+  }
+
+  // grooves only where the plan is curved: the flat sides of a capsule stay plain,
+  // each rounded end gets its own continuous zig-zag
+  function kerfPaths(dev, curved, pitch) {
+    var n = curved.length, out = [], start = -1, i;
+    for (i = 0; i <= n; i++) {
+      var cur = i < n ? curved[i] : false;
+      if (cur && start < 0) start = i;
+      if (!cur && start >= 0) {
+        var run = buildRun(dev.B, dev.T, start, i, pitch);
+        if (run) out.push(run);
+        start = -1;
+      }
+    }
+    return out;
+  }
+
+  function stripLayout(d) {
+    var bs = buildShape(d.midBotW, d.midBotD, d.shape, 360);
+    var ts = buildShape(d.midTopW, d.midTopD, d.shape, 360);
+    var dev = develop(bs.pts, ts.pts, d.H);
+    var out = { dev: dev, pieces: null, runs: null };
+    var i, k;
+    if (d.type === "slats") {
+      var pieces = [], cursor = 0;
+      for (k = 0; k < d.nSlat; k++) {
+        var sl = sliceByFractions(dev.B, dev.T, k / d.nSlat, (k + 1) / d.nSlat);
+        var piece = sl.bottom.concat(sl.top.slice().reverse());
+        // turn the piece upright: its centre line (bottom to top) becomes vertical,
+        // so all the slats lie the same way on the board
+        var nb = sl.bottom.length, i2;
+        var cbx = 0, cby = 0, ctx = 0, cty = 0;
+        for (i2 = 0; i2 < nb; i2++) { cbx += sl.bottom[i2][0]; cby += sl.bottom[i2][1]; }
+        for (i2 = 0; i2 < sl.top.length; i2++) { ctx += sl.top[i2][0]; cty += sl.top[i2][1]; }
+        cbx /= nb; cby /= nb; ctx /= sl.top.length; cty /= sl.top.length;
+        var rot = Math.PI / 2 - Math.atan2(cty - cby, ctx - cbx);
+        var ca = Math.cos(rot), sa = Math.sin(rot);
+        var roted = piece.map(function (p) { return [p[0] * ca - p[1] * sa, p[0] * sa + p[1] * ca]; });
+        var minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+        for (i2 = 0; i2 < roted.length; i2++) {
+          minx = Math.min(minx, roted[i2][0]); maxx = Math.max(maxx, roted[i2][0]);
+          miny = Math.min(miny, roted[i2][1]); maxy = Math.max(maxy, roted[i2][1]);
+        }
+        var moved = roted.map(function (p) { return [p[0] - minx + cursor, p[1] - miny]; });
+        pieces.push({ n: k + 1, pts: moved, cx: cursor + (maxx - minx) / 2, cy: (maxy - miny) / 2 });
+        cursor += (maxx - minx) + d.gap;
+      }
+      out.pieces = pieces;
+    } else {
+      out.runs = kerfPaths(dev, bs.curved, d.pitch);
+    }
+    return out;
+  }
+
   // ---------- preview ----------
   function drawPoly(ctx, pts, s, ox, oy, flipY) {
     ctx.beginPath();
@@ -393,46 +520,44 @@
     ctx.fillText("مقطع الحشوة: السفلية (أزرق) والعلوية (أخضر)", halfW + 12, 16);
   }
 
-  function drawFlat(d, dev) {
+  function drawFlat(d, layout) {
     var c = el("flat"), ctx = c.getContext("2d");
     ctx.clearRect(0, 0, c.width, c.height);
-    var padX = 26, padY = 30;
-    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, i;
-    for (i = 0; i < dev.B.length; i++) {
-      minX = Math.min(minX, dev.B[i][0]); maxX = Math.max(maxX, dev.B[i][0]);
-      minY = Math.min(minY, dev.B[i][1]); maxY = Math.max(maxY, dev.B[i][1]);
-      minX = Math.min(minX, dev.T[i][0]); maxX = Math.max(maxX, dev.T[i][0]);
-      minY = Math.min(minY, dev.T[i][1]); maxY = Math.max(maxY, dev.T[i][1]);
+    var padX = 26, padY = 30, i, j;
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    function grow(pts) {
+      for (var q = 0; q < pts.length; q++) {
+        minX = Math.min(minX, pts[q][0]); maxX = Math.max(maxX, pts[q][0]);
+        minY = Math.min(minY, pts[q][1]); maxY = Math.max(maxY, pts[q][1]);
+      }
     }
+    if (layout.pieces) { for (i = 0; i < layout.pieces.length; i++) grow(layout.pieces[i].pts); }
+    else { grow(layout.dev.B); grow(layout.dev.T); for (i = 0; i < layout.runs.length; i++) grow(layout.runs[i].path); }
+
     var w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
     var s = Math.min((c.width - padX * 2) / w, (c.height - padY * 2) / h);
     var ox = padX + (c.width - padX * 2 - w * s) / 2 - minX * s;
     var oy = padY + (c.height - padY * 2 - h * s) / 2 + maxY * s;
 
-    // outline
-    var outline = dev.B.concat(dev.T.slice().reverse());
-    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
-    drawPoly(ctx, outline, s, ox, oy, true);
-    ctx.closePath(); ctx.stroke();
-
-    if (d.type === "slats") {
-      ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1;
-      for (i = 1; i < d.nSlat; i++) {
-        var f = i / d.nSlat;
-        var a = pointAt(dev.B, f).p, b = pointAt(dev.T, f).p;
-        ctx.beginPath();
-        ctx.moveTo(ox + a[0] * s, oy - a[1] * s);
-        ctx.lineTo(ox + b[0] * s, oy - b[1] * s);
-        ctx.stroke();
+    if (layout.pieces) {
+      ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.2;
+      for (i = 0; i < layout.pieces.length; i++) {
+        drawPoly(ctx, layout.pieces[i].pts, s, ox, oy, true);
+        ctx.closePath(); ctx.stroke();
+      }
+      ctx.fillStyle = "#94a3b8"; ctx.font = "10px system-ui";
+      for (i = 0; i < layout.pieces.length; i += 4) {
+        var pc = layout.pieces[i];
+        ctx.fillText(String(pc.n), ox + pc.cx * s, oy - pc.cy * s);
       }
     } else {
+      var outline = layout.dev.B.concat(layout.dev.T.slice().reverse());
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+      drawPoly(ctx, outline, s, ox, oy, true);
+      ctx.closePath(); ctx.stroke();
       ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 1;
-      for (i = 0; i < d.kerfCount; i++) {
-        var f2 = (d.kerfMargin + i * d.kerfStep) / d.Lbot;
-        var p = pointAt(dev.B, f2).p, q = pointAt(dev.T, f2).p;
-        ctx.beginPath();
-        ctx.moveTo(ox + p[0] * s, oy - p[1] * s);
-        ctx.lineTo(ox + q[0] * s, oy - q[1] * s);
+      for (i = 0; i < layout.runs.length; i++) {
+        drawPoly(ctx, layout.runs[i].path, s, ox, oy, true);
         ctx.stroke();
       }
     }
@@ -451,9 +576,8 @@
     el("lblTopW").textContent = inner ? "عرض الحشوة العلوية (من جوّا)" : "عرض القاعدة العلوية (خارجي)";
     el("lblTopD").textContent = inner ? "عمق الحشوة العلوية (من جوّا)" : "عمق القاعدة العلوية (خارجي)";
 
-    var botPts = shapePoints(d.midBotW, d.midBotD, d.shape, 360);
-    var topPts = shapePoints(d.midTopW, d.midTopD, d.shape, 360);
-    var dev = develop(botPts, topPts, d.H);
+    var layout = stripLayout(d);
+    var dev = layout.dev;
 
     el("stats").innerHTML = [
       ["سماكة اللوح", d.T + " مم"],
@@ -467,7 +591,7 @@
       ["طول قوس الأعلى", d.Ltop.toFixed(0) + " مم"],
       ["المسافة بين الحشوات", (d.H / (d.ribs - 1)).toFixed(1) + " مم"],
       [d.type === "slats" ? "عدد المساطر" : "عدد الشقوق",
-       d.type === "slats" ? d.nSlat + " مسطرة" : d.kerfCount + " شق"],
+       d.type === "slats" ? d.nSlat + " مسطرة" : grooveCount(layout) + " شق"],
       d.type === "slats" ? ["عرض المسطرة عند القاعدة", d.slatBottomW.toFixed(2) + " مم"]
                          : ["المسافة بين الشقوق", d.kerfStep.toFixed(2) + " مم"],
       d.type === "slats" ? ["عرض المسطرة عند الأعلى", d.slatTopW.toFixed(2) + " مم"]
@@ -492,25 +616,22 @@
         " مم</strong>. مجموع عروض القاعدة = <strong>" + d.Lbot.toFixed(1) + " مم</strong> = محيط القاعدة، فبتقفل الدورة بدون فراغ وبدون فتيل."
       : "الشريط: مفرود على شكل قوس (مش مستطيل ولا شبه منحرف) — طول قاعدته <strong>" + dev.runBottom.toFixed(1) +
         " مم</strong> وطوله عند الأعلى <strong>" + dev.runTop.toFixed(1) + " مم</strong>، وطرفاه بينغلقوا على بعض بفرق <strong>" +
-        Math.abs(dev.seamA - dev.seamB).toFixed(2) + " مم</strong>، مع <strong>" + d.kerfCount +
-        "</strong> شق بعمق <strong>" + d.depth.toFixed(1) + " مم</strong>.";
-
-    var warn = el("warnBox");
-    if (d.type === "kerf" && !d.round) {
-      setHidden("warnBox", false);
-      warn.innerHTML = "تنبيه: الشريط الواحد بشقوق بيلفّ على رجل مدوّرة (قونص) بس. رجل الكبسولة/البيضاوي ما بتلفّها قطعة وحدة " +
-        "لأن الضلعين مستقيمين والطرفين مقوّسين. هاي القطعة المفرودة مرجع للقص؛ إما تعملها 4 قطع (ضلعين + طرفين) وتلزقهن، " +
-        "وإما تستعمل <strong>المساطر</strong> — وهي مقطوعة على شكلها الصح من نفس السطح.";
-    } else {
-      setHidden("warnBox", true);
-    }
+        Math.abs(dev.seamA - dev.seamB).toFixed(2) + " مم</strong>. الشقوق <strong>" + grooveCount(layout) +
+        "</strong> شق بعمق <strong>" + d.depth.toFixed(1) + " مم</strong>، " +
+        (layout.runs.length > 1 ? "على " + layout.runs.length + " مناطق مقوّسة بس (الطرفين)، والضلعان المستقيمان بلا شق." : "على كل المحيط.");
 
     drawPreview(d);
-    drawFlat(d, dev);
+    drawFlat(d, layout);
     lastDev = dev;
   }
 
   var lastDev = null;
+
+  function grooveCount(layout) {
+    var n = 0;
+    if (layout.runs) for (var i = 0; i < layout.runs.length; i++) n += layout.runs[i].count;
+    return n;
+  }
 
   // ---------- DXF ----------
   function dxfDocument(entities, layers, extents) {
@@ -538,6 +659,11 @@
     w("0", "SECTION", "2", "ENTITIES");
     for (var e = 0; e < entities.length; e++) {
       var ent = entities[e];
+      if (ent.text !== undefined) {
+        w("0", "TEXT", "8", ent.layer, "10", ent.x.toFixed(3), "20", ent.y.toFixed(3), "30", "0.0",
+          "40", String(ent.h), "1", ent.text);
+        continue;
+      }
       w("0", "POLYLINE", "8", ent.layer, "66", "1", "10", "0.0", "20", "0.0", "30", "0.0",
         "70", ent.closed ? "1" : "0");
       for (var p = 0; p < ent.points.length; p++) {
@@ -586,81 +712,32 @@
     }
 
     // developed cladding, below the ribs
-    var botPts = shapePoints(d.midBotW, d.midBotD, d.shape, 360);
-    var topPts = shapePoints(d.midTopW, d.midTopD, d.shape, 360);
-    var dev = develop(botPts, topPts, d.H);
-
-    var minY = 1e9, maxY = -1e9, minX2 = 1e9, i2;
-    for (i2 = 0; i2 < dev.B.length; i2++) {
-      minY = Math.min(minY, dev.B[i2][1], dev.T[i2][1]);
-      maxY = Math.max(maxY, dev.B[i2][1], dev.T[i2][1]);
-      minX2 = Math.min(minX2, dev.B[i2][0], dev.T[i2][0]);
+    var layout = stripLayout(d);
+    var dev = layout.dev;
+    var all = dev.B.concat(dev.T), i2;
+    var minY = 1e9, minX2 = 1e9;
+    for (i2 = 0; i2 < all.length; i2++) {
+      minY = Math.min(minY, all[i2][1]);
+      minX2 = Math.min(minX2, all[i2][0]);
     }
     var stripY = Math.max.apply(null, d.ribRows.map(function (r) { return r.d; })) + 150;
-    var ox = -minX2, oy = stripY - minY;
-    function shift(p) { return [p[0] + ox, p[1] + oy]; }
-    var B = dev.B.map(shift), T = dev.T.map(shift);
-
-    // outline (reference for the slats, the cut line for the strip)
-    var outline = B.concat(T.slice().reverse());
-    addPoly("CLADDING_REF", outline, true);
-    layers.push({ name: "CLADDING_REF", color: 8 });
 
     if (d.type === "slats") {
-      var step = d.gap;
-      var xCursor = 0;
-      for (var k = 0; k < d.nSlat; k++) {
-        var f0 = k / d.nSlat, f1 = (k + 1) / d.nSlat;
-        var piece = partBetween(B, f0, f1).concat(partBetween(T, f1, f0));
-        var bx = 1e9;
-        for (i2 = 0; i2 < piece.length; i2++) if (piece[i2][0] < bx) bx = piece[i2][0];
-        var moved = piece.map(function (p) { return [p[0] - bx + xCursor, p[1]]; });
-        addPoly("SLATS", moved, true);
-        var maxx = -1e9;
-        for (i2 = 0; i2 < piece.length; i2++) if (piece[i2][0] - bx > maxx) maxx = piece[i2][0] - bx;
-        xCursor += maxx + step;
+      for (var k = 0; k < layout.pieces.length; k++) {
+        var pc = layout.pieces[k];
+        addPoly("SLATS", pc.pts.map(function (p) { return [p[0], p[1] - minY + stripY]; }), true);
+        entities.push({ layer: "SLAT_NUM", text: String(pc.n), x: pc.cx, y: stripY - minY + pc.cy, h: 8 });
       }
       layers.push({ name: "SLATS", color: 3 });
+      layers.push({ name: "SLAT_NUM", color: 7 });
     } else {
-      // one continuous zig-zag across the strip, loops turning outside the cut edge
-      var path = [], segs = 8;
-      function crossPoint(f) {
-        var a = pointAt(B, f).p, b = pointAt(T, f).p;
-        return { a: a, b: b };
+      var ox = -minX2, oy = stripY - minY;
+      var outline = dev.B.concat(dev.T.slice().reverse()).map(function (p) { return [p[0] + ox, p[1] + oy]; });
+      addPoly("CLADDING", outline, true);
+      layers.push({ name: "CLADDING", color: 5 });
+      for (var q = 0; q < layout.runs.length; q++) {
+        addPoly("KERF", layout.runs[q].path.map(function (p) { return [p[0] + ox, p[1] + oy]; }), false);
       }
-      function unit(a, b) {
-        var dx = b[0] - a[0], dy = b[1] - a[1], m = Math.sqrt(dx * dx + dy * dy) || 1;
-        return [dx / m, dy / m];
-      }
-      function loop(from, to, dir) {
-        var mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2;
-        var rx = (to[0] - from[0]) / 2, ry = (to[1] - from[1]) / 2;
-        var rad = Math.sqrt(rx * rx + ry * ry);
-        for (var s = 1; s <= segs; s++) {
-          var t = Math.PI * s / segs;
-          path.push([mx - rx * Math.cos(t) + dir[0] * rad * Math.sin(t),
-                     my - ry * Math.cos(t) + dir[1] * rad * Math.sin(t)]);
-        }
-      }
-      var first = crossPoint(d.kerfMargin / d.Lbot);
-      path.push(first.a);
-      for (var j = 0; j < d.kerfCount; j++) {
-        var fj = (d.kerfMargin + j * d.kerfStep) / d.Lbot;
-        var cj = crossPoint(fj);
-        path.push(cj.b);
-        if (j < d.kerfCount - 1) {
-          var fj1 = (d.kerfMargin + (j + 1) * d.kerfStep) / d.Lbot;
-          var cj1 = crossPoint(fj1);
-          loop(cj.b, cj1.b, unit(cj.a, cj.b));
-          path.push(cj1.a);
-          if (j < d.kerfCount - 2) {
-            var fj2 = (d.kerfMargin + (j + 2) * d.kerfStep) / d.Lbot;
-            var cj2 = crossPoint(fj2);
-            loop(cj1.a, cj2.a, unit(cj1.b, cj1.a));
-          }
-        }
-      }
-      addPoly("KERF", path, false);
       layers.push({ name: "KERF", color: 2 });
     }
 
