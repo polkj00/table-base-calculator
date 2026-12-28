@@ -40,7 +40,7 @@
 <body>
 <header>
   <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة مفرودة + DXF</h1>
-  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 5</p>
+  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 6</p>
 </header>
 
 <div class="container">
@@ -411,17 +411,22 @@
                    my - ry * Math.cos(t) + dir[1] * rad * Math.sin(t)]);
       }
     }
-    var c0 = cross(0);
-    path.push(c0.a);
-    for (var j = 0; j < count; j++) {
-      var cj = cross(j);
-      path.push(cj.b);
-      if (j < count - 1) {
-        var cj1 = cross(j + 1);
-        loop(cj.b, cj1.b, unit(cj.a, cj.b));
-        path.push(cj1.a);
-        if (j < count - 2) loop(cj1.a, cross(j + 2).a, unit(cj1.b, cj1.a));
-      }
+    // one pass per station: up at station k, a loop on the top edge to k+1,
+    // down at k+1, a loop on the bottom edge to k+2, then the next station.
+    // Loops therefore alternate edges and no interval is cut twice.
+    var k = 0;
+    path.push(cross(0).a);
+    while (k < count) {
+      var ck = cross(k);
+      path.push(ck.b);
+      if (k + 1 >= count) break;
+      var ck1 = cross(k + 1);
+      loop(ck.b, ck1.b, unit(ck.a, ck.b));
+      path.push(ck1.a);
+      if (k + 2 >= count) break;
+      var ck2 = cross(k + 2);
+      loop(ck1.a, ck2.a, unit(ck1.b, ck1.a));
+      k += 2;
     }
     return { path: path, count: count };
   }
