@@ -40,7 +40,7 @@
 <body>
 <header>
   <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة مفرودة + DXF</h1>
-  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 4</p>
+  <p>الكسوة بتنفرش على شكلها الحقيقي (قوس) عشان تلفّ على الرجل المايلة • تصدير DXF للـArtCAM • نسخة 5</p>
 </header>
 
 <div class="container">
@@ -184,7 +184,7 @@
       t = -Math.PI / 2 + Math.PI * i / n;
       pts.push([a + r * Math.cos(t), r * Math.sin(t)]); curv.push(true);
     }
-    curv[pts.length - 1] = false;                   // the top straight side
+    if (a > 1e-9) curv[pts.length - 1] = false;     // the top straight side (a round leg has none)
     pts.push([-a, r]); curv.push(true);             // left end starts here
     for (i = 1; i <= n; i++) {
       t = Math.PI / 2 + Math.PI * i / n;
@@ -197,7 +197,11 @@
   function dedupeShape(pts, curv) {
     var P = [], C = [];
     for (var i = 0; i < pts.length; i++) {
-      if (P.length && d2(P[P.length - 1], pts[i]) < 1e-6) continue;
+      if (P.length && d2(P[P.length - 1], pts[i]) < 1e-6) {
+        // a zero-length segment: the following segment's shape carries over
+        if (curv[i]) C[C.length - 1] = true;
+        continue;
+      }
       P.push(pts[i]); C.push(curv[i]);
     }
     while (P.length > 2 && d2(P[0], P[P.length - 1]) < 1e-6) { P.pop(); C.pop(); }
