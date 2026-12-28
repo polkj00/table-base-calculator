@@ -2,48 +2,45 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8" />
+<meta http-equiv="X-UA-Compatible" content="IE=edge" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>حاسبة قاعدة الطاولة (الرجل) — تصدير DXF</title>
 <style>
-  :root{
-    --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc;
-    --accent:#38bdf8; --accent2:#22c55e; --warn:#f59e0b; --border:#334155;
-  }
   *{box-sizing:border-box}
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
-  header{padding:16px 18px;border-bottom:1px solid var(--border);background:#0b1220}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:#0f172a;color:#f8fafc;line-height:1.6}
+  header{padding:16px 18px;border-bottom:1px solid #334155;background:#0b1220}
   header h1{margin:0;font-size:1.1rem}
-  header p{margin:4px 0 0;color:var(--muted);font-size:.85rem}
+  header p{margin:4px 0 0;color:#94a3b8;font-size:.85rem}
   .container{max-width:1180px;margin:16px auto;padding:0 14px;display:grid;grid-template-columns:360px 1fr;gap:16px}
   @media (max-width:900px){.container{grid-template-columns:1fr}}
-  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px}
-  .card h2{margin:0 0 10px;font-size:1rem;color:var(--accent)}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:14px}
+  .card h2{margin:0 0 10px;font-size:1rem;color:#38bdf8}
   .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .field{margin-bottom:10px}
-  label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:4px}
-  input,select{width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b1220;color:var(--text);font-size:1rem;font-family:inherit}
-  input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+  label{display:block;font-size:.82rem;color:#94a3b8;margin-bottom:4px}
+  input,select{width:100%;padding:9px 10px;border-radius:8px;border:1px solid #334155;background:#0b1220;color:#f8fafc;font-size:1rem;font-family:inherit}
+  input:focus,select:focus{outline:2px solid #38bdf8;outline-offset:1px}
   .hidden{display:none}
   .actions{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}
-  button{padding:12px;border-radius:9px;border:0;font-size:1rem;font-family:inherit;cursor:pointer;background:var(--accent);color:#04202e;font-weight:700}
-  button.secondary{background:var(--accent2);color:#04240f}
+  button{padding:12px;border-radius:9px;border:0;font-size:1rem;font-family:inherit;cursor:pointer;background:#38bdf8;color:#04202e;font-weight:700}
+  button.secondary{background:#22c55e;color:#04240f}
   button:active{transform:translateY(1px)}
-  .note{font-size:.82rem;color:var(--muted);margin-top:10px;border-top:1px dashed var(--border);padding-top:10px}
+  .note{font-size:.82rem;color:#94a3b8;margin-top:10px;border-top:1px dashed #334155;padding-top:10px}
   .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}
-  .stat{background:#0b1220;border:1px solid var(--border);border-radius:9px;padding:8px 10px}
-  .stat .k{font-size:.72rem;color:var(--muted)}
+  .stat{background:#0b1220;border:1px solid #334155;border-radius:9px;padding:8px 10px}
+  .stat .k{font-size:.72rem;color:#94a3b8}
   .stat .v{font-size:1rem;font-weight:700}
-  canvas{width:100%;height:auto;background:#0b1220;border:1px solid var(--border);border-radius:9px;display:block;margin-bottom:10px}
+  canvas{width:100%;height:auto;background:#0b1220;border:1px solid #334155;border-radius:9px;display:block;margin-bottom:10px}
   table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:6px}
-  th,td{padding:5px 6px;border-bottom:1px solid var(--border);text-align:right}
-  th{color:var(--muted);font-weight:600}
+  th,td{padding:5px 6px;border-bottom:1px solid #334155;text-align:right}
+  th{color:#94a3b8;font-weight:600}
   .warn{background:#3b2a06;border:1px solid #7c5a08;color:#fde68a;border-radius:9px;padding:9px 11px;font-size:.84rem;margin-top:10px}
 </style>
 </head>
 <body>
 <header>
   <h1>حاسبة قاعدة الطاولة (الرجل) — حشوات + كسوة + DXF</h1>
-  <p>سماكة اللوح 16.6 مم افتراضي • الحشوات على شكل مقطع الرجل (كبسولة أو بيضاوي) • تصدير DXF للـArtCAM</p>
+  <p>سماكة اللوح 16.6 مم افتراضي • الحشوات على شكل مقطع الرجل (كبسولة أو بيضاوي) • تصدير DXF للـArtCAM • نسخة 2</p>
 </header>
 
 <div class="container">
@@ -140,6 +137,12 @@
                 "shape","claddingType","slatWidth","slatThick","kerfPitch","kerfDepth"];
 
   function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  function setHidden(id, hide) {
+    var n = el(id);
+    if (!n) return;
+    var c = (" " + n.className + " ").replace(/\s*hidden\s*/g, " ").replace(/^\s+|\s+$/g, "");
+    n.className = hide ? (c ? c + " hidden" : "hidden") : c;
+  }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function num(id, dflt, a, b) {
     var v = parseFloat(el(id).value);
@@ -369,8 +372,8 @@
 
   function render() {
     var d = compute();
-    el("slatsOptions").classList.toggle("hidden", d.type !== "slats");
-    el("kerfOptions").classList.toggle("hidden", d.type !== "kerf");
+    setHidden("slatsOptions", d.type !== "slats");
+    setHidden("kerfOptions", d.type !== "kerf");
 
     var inner = d.mode === "inner";
     el("lblBotW").textContent = inner ? "عرض الحشوة السفلية (من جوّا)" : "عرض القاعدة السفلية (خارجي)";
@@ -556,14 +559,28 @@
     var text = buildDXF(d);
     var name = "قاعدة طاولة " + Math.round(d.H) + " مم " + (d.type === "slats" ? "مساطر" : "شريط") + ".dxf";
     var blob = new Blob([text], { type: "application/dxf" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    if (window.navigator && window.navigator.msSaveOrOpenBlob) {
+      window.navigator.msSaveOrOpenBlob(blob, name);
+      return;
+    }
+    if (typeof URL !== "undefined" && URL.createObjectURL) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      if (typeof a.download === "undefined") {
+        window.open(url, "_blank");
+        return;
+      }
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      return;
+    }
+    // last resort: show the DXF so he can save it by hand
+    var w = window.open("", "_blank");
+    if (w) { w.document.write("<pre>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</pre>"); }
   }
 
   // ---------- wire up ----------
