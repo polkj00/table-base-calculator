@@ -55,14 +55,22 @@
       <div class="field"><label>سماكة اللوح</label><input id="boardThick" type="number" step="0.1" value="16.6" /></div>
     </div>
 
-    <div class="grid-2">
-      <div class="field"><label>عرض القاعدة السفلية (خارجي)</label><input id="botW" type="number" step="0.1" value="740" /></div>
-      <div class="field"><label>عمق القاعدة السفلية (خارجي)</label><input id="botD" type="number" step="0.1" value="440" /></div>
+    <div class="field">
+      <label>شو بدك تحدد؟</label>
+      <select id="inputMode">
+        <option value="outer">مقاس الرجل من برّا</option>
+        <option value="inner">مقاس الحشوات من جوّا</option>
+      </select>
     </div>
 
     <div class="grid-2">
-      <div class="field"><label>عرض القاعدة العلوية (خارجي)</label><input id="topW" type="number" step="0.1" value="560" /></div>
-      <div class="field"><label>عمق القاعدة العلوية (خارجي)</label><input id="topD" type="number" step="0.1" value="340" /></div>
+      <div class="field"><label id="lblBotW">عرض القاعدة السفلية (خارجي)</label><input id="botW" type="number" step="0.1" value="740" /></div>
+      <div class="field"><label id="lblBotD">عمق القاعدة السفلية (خارجي)</label><input id="botD" type="number" step="0.1" value="440" /></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="field"><label id="lblTopW">عرض القاعدة العلوية (خارجي)</label><input id="topW" type="number" step="0.1" value="560" /></div>
+      <div class="field"><label id="lblTopD">عمق القاعدة العلوية (خارجي)</label><input id="topD" type="number" step="0.1" value="340" /></div>
     </div>
 
     <div class="grid-2">
@@ -107,6 +115,8 @@
 
     <div class="note">
       الملف بيطلع تخطيط قص: كل حشوة على طبقة لحالها، وطبقة SLATS للمساطر أو KERF لخط التفريغة الواحد المتصل.
+      المساطر كلها بنفس العرض وبتقفل الدورة بدون فراغ وبدون فتيل.
+      لو الرجل مدوّرة: حط العرض = العمق وبيطلع دايرة.
       خط التفريغة بيمتد شويّ برّا حدود الشريط (زي رجل القونص المعتمدة) عشان الريشة تنزل مرة وحدة.
     </div>
   </section>
@@ -126,7 +136,7 @@
   "use strict";
 
   var el = function (id) { return document.getElementById(id); };
-  var INPUTS = ["height","boardThick","botW","botD","topW","topD","ribCount","clearance",
+  var INPUTS = ["height","boardThick","inputMode","botW","botD","topW","topD","ribCount","clearance",
                 "shape","claddingType","slatWidth","slatThick","kerfPitch","kerfDepth"];
 
   function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
@@ -185,10 +195,9 @@
   function compute() {
     var H = num("height", 720, 50, 5000);
     var T = num("boardThick", 16.6, 2, 60);
-    var botW = num("botW", 740, 60, 3000);
-    var botD = num("botD", 440, 60, 3000);
-    var topW = num("topW", 560, 60, 3000);
-    var topD = num("topD", 340, 60, 3000);
+    var mode = el("inputMode").value;
+    var a1 = num("botW", 740, 60, 3000), b1 = num("botD", 440, 60, 3000);
+    var a2 = num("topW", 560, 60, 3000), b2 = num("topD", 340, 60, 3000);
     var ribs = Math.round(num("ribCount", 6, 2, 40));
     var clr = num("clearance", 1, 0, 30);
     var shape = el("shape").value;
@@ -201,10 +210,21 @@
     // the cladding is what actually surrounds the ribs, so its own thickness counts
     var tc = type === "slats" ? slatT : T;
 
-    var innerBotW = Math.max(40, botW - 2 * (tc + clr));
-    var innerBotD = Math.max(40, botD - 2 * (tc + clr));
-    var innerTopW = Math.max(40, topW - 2 * (tc + clr));
-    var innerTopD = Math.max(40, topD - 2 * (tc + clr));
+    // he either types the outside of the leg or the ribs' own size; the other side is derived
+    var botW, botD, topW, topD, innerBotW, innerBotD, innerTopW, innerTopD;
+    if (mode === "inner") {
+      innerBotW = a1; innerBotD = b1; innerTopW = a2; innerTopD = b2;
+      botW = innerBotW + 2 * (tc + clr);
+      botD = innerBotD + 2 * (tc + clr);
+      topW = innerTopW + 2 * (tc + clr);
+      topD = innerTopD + 2 * (tc + clr);
+    } else {
+      botW = a1; botD = b1; topW = a2; topD = b2;
+      innerBotW = Math.max(40, botW - 2 * (tc + clr));
+      innerBotD = Math.max(40, botD - 2 * (tc + clr));
+      innerTopW = Math.max(40, topW - 2 * (tc + clr));
+      innerTopD = Math.max(40, topD - 2 * (tc + clr));
+    }
 
     // cladding inner face sits on the rib stack
     var Lbot = perimeter(Math.max(40, botW - 2 * tc), Math.max(40, botD - 2 * tc), shape);
@@ -224,8 +244,9 @@
       });
     }
 
-    // slats: count from the widest (bottom) length so no slat is wider than asked
-    var slatCount = Math.ceil(Lbot / slatW);
+    // slats: one count for the whole ring, every slat the same width, so the last slat
+    // closes the circle at the first one with no gap and no filler strip (فتيل)
+    var slatCount = Math.max(2, Math.round(Lbot / slatW));
     var slatBottomW = Lbot / slatCount;
     var slatTopW = Ltop / slatCount;
 
@@ -235,7 +256,7 @@
     var kerfMargin = (Lbot - (kerfCount - 1) * kerfStep) / 2;
 
     return {
-      H: H, T: T, tc: tc, botW: botW, botD: botD, topW: topW, topD: topD,
+      H: H, T: T, tc: tc, mode: mode, botW: botW, botD: botD, topW: topW, topD: topD,
       ribs: ribs, clr: clr, shape: shape, type: type,
       innerBotW: innerBotW, innerBotD: innerBotD, innerTopW: innerTopW, innerTopD: innerTopD,
       Lbot: Lbot, Ltop: Ltop, Lavg: Lavg, slant: slant,
@@ -351,16 +372,28 @@
     el("slatsOptions").classList.toggle("hidden", d.type !== "slats");
     el("kerfOptions").classList.toggle("hidden", d.type !== "kerf");
 
+    var inner = d.mode === "inner";
+    el("lblBotW").textContent = inner ? "عرض الحشوة السفلية (من جوّا)" : "عرض القاعدة السفلية (خارجي)";
+    el("lblBotD").textContent = inner ? "عمق الحشوة السفلية (من جوّا)" : "عمق القاعدة السفلية (خارجي)";
+    el("lblTopW").textContent = inner ? "عرض الحشوة العلوية (من جوّا)" : "عرض القاعدة العلوية (خارجي)";
+    el("lblTopD").textContent = inner ? "عمق الحشوة العلوية (من جوّا)" : "عمق القاعدة العلوية (خارجي)";
+
     el("stats").innerHTML = [
       ["سماكة اللوح", d.T + " مم"],
       ["ارتفاع الرجل", d.H + " مم"],
       ["سماكة الكسوة المستخدمة", d.tc + " مم"],
+      ["الرجل من برّا - سفلية", d.botW.toFixed(1) + " × " + d.botD.toFixed(1)],
+      ["الرجل من برّا - علوية", d.topW.toFixed(1) + " × " + d.topD.toFixed(1)],
+      ["الحشوة من جوّا - سفلية", d.innerBotW.toFixed(1) + " × " + d.innerBotD.toFixed(1)],
+      ["الحشوة من جوّا - علوية", d.innerTopW.toFixed(1) + " × " + d.innerTopD.toFixed(1)],
       ["محيط القاعدة السفلية", d.Lbot.toFixed(0) + " مم"],
       ["محيط القاعدة العلوية", d.Ltop.toFixed(0) + " مم"],
       ["طول ميل الكسوة", d.slant.toFixed(0) + " مم"],
       ["المسافة بين الحشوات", d.ribSpacing.toFixed(1) + " مم"],
       [d.type === "slats" ? "عدد المساطر" : "عدد الشقوق",
-       d.type === "slats" ? d.slatCount + " مسطرة" : d.kerfCount + " شق"]
+       d.type === "slats" ? d.slatCount + " مسطرة" : d.kerfCount + " شق"],
+      d.type === "slats" ? ["عرض المسطرة عند القاعدة", d.slatBottomW.toFixed(2) + " مم"] : ["المسافة بين الشقوق", d.kerfStep.toFixed(2) + " مم"],
+      d.type === "slats" ? ["عرض المسطرة عند الأعلى", d.slatTopW.toFixed(2) + " مم"] : ["عمق الشق", d.depth.toFixed(1) + " مم"]
     ].map(function (p) {
       return '<div class="stat"><div class="k">' + p[0] + '</div><div class="v">' + p[1] + "</div></div>";
     }).join("");
@@ -374,9 +407,9 @@
       rows + "</tbody></table>";
 
     el("summaryText").innerHTML = d.type === "slats"
-      ? "المساطر: <strong>" + d.slatCount + "</strong> مسطرة، عرضها عند القاعدة <strong>" +
-        d.slatBottomW.toFixed(1) + " مم</strong> وبتضيق للأعلى <strong>" + d.slatTopW.toFixed(1) +
-        " مم</strong>، وطولها <strong>" + d.slant.toFixed(0) + " مم</strong> (مش الارتفاع الأفقي، لأن الرجل مايل)."
+      ? "المساطر: <strong>" + d.slatCount + "</strong> مسطرة بنفس العرض بالضبط، بتغطي المحيط من أول طرف لآخر طرف وبتقفل الدورة بدون فراغ وبدون فتيل. عرضها عند القاعدة <strong>" +
+        d.slatBottomW.toFixed(2) + " مم</strong> وبتضيق للأعلى <strong>" + d.slatTopW.toFixed(2) +
+        " مم</strong>، وطولها <strong>" + d.slant.toFixed(0) + " مم</strong> (طول الميل، مش الارتفاع الأفقي، لأن الرجل مايلة)."
       : "الشريط: طوله <strong>" + d.Lbot.toFixed(0) + " مم</strong> عند القاعدة و<strong>" +
         d.Ltop.toFixed(0) + " مم</strong> عند الأعلى، وطول ميله <strong>" + d.slant.toFixed(0) +
         " مم</strong>، مع <strong>" + d.kerfCount + "</strong> شق بعمق <strong>" + d.depth.toFixed(1) +
